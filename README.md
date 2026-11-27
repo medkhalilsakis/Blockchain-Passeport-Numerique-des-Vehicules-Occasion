@@ -11,7 +11,7 @@ Enseignante : Nourhene Ellouze
 |---|---|
 | Membre 1 | Smart contract Solidity et tests Hardhat |
 | Membre 2 | Interface web et intégration MetaMask |
-| Membre 3 | Conception UML, rapport, README et démonstration |
+| Membre 1 & 2 | Conception UML, rapport, README et démonstration |
 
 ---
 
