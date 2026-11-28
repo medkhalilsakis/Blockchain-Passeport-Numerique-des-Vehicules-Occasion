@@ -14,6 +14,7 @@ const date = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', 
 const actions = [
   { to: '/admin/garages/nouveau', label: 'Ajouter un garage', icon: Plus },
   { to: '/admin/vehicles/new', label: 'Enregistrer un véhicule', icon: FilePlus2 },
+  { to: '/admin/vehicles', label: 'Consulter les véhicules', icon: CarFront },
   { to: '/admin/garages', label: 'Consulter les garages', icon: List },
 ]
 

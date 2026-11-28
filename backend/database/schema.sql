@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS VEHICLES (
   transaction_hash TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   additional_info TEXT,
+  archived_at TEXT,
   public_id TEXT,
   registration_lookup_hash TEXT,
   plate_salt TEXT,

@@ -1,0 +1,26 @@
+.vm-search { display: grid; gap: .45rem; padding: 1.15rem 1.25rem; border-bottom: 1px solid var(--line); }
+.vm-search label { font-weight: 600; }
+.vm-search p, .vm-footer { color: var(--quiet); font-size: .82rem; }
+.vm-controls, .vm-footer, .vm-footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.vm-controls input { flex: 1 1 18rem; min-width: 0; border: 1px solid #b7c8ca; border-radius: 7px; padding: .6rem .75rem; color: var(--ink); font: inherit; }
+.vm-table code { display: block; min-width: 14ch; max-width: 34ch; overflow-wrap: anywhere; font-size: .78rem; color: var(--quiet); user-select: all; }
+.vm-status { display: inline-flex; border-radius: 6px; padding: .18rem .5rem; background: #f6efdf; color: #73531d; font-size: .78rem; }
+.vm-confirmed { background: #e2f4eb; color: #096653; }
+.vm-footer { justify-content: space-between; padding: .8rem 1.25rem; border-top: 1px solid var(--line); }
+.vm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.at-admin .vm-remove { color: #962e28; }
+.vm-notice { margin-top: 1rem; }
+.vm-dialog { width: min(28rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1.5rem; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: white; }
+.vm-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.vm-dialog h2 { margin-bottom: .75rem; }
+.vm-reference { color: var(--quiet); font-size: .8rem; overflow-wrap: anywhere; }
+.vm-dialog fieldset { display: grid; gap: .85rem; min-width: 0; padding: 0; margin: 1.15rem 0 0; border: 0; }
+.vm-dialog label { display: grid; gap: .25rem; font-weight: 600; }
+.vm-dialog input { width: 100%; padding: .55rem .7rem; font: inherit; border: 1px solid #b7c8ca; border-radius: 7px; }
+.vm-dialog .vm-actions { justify-content: flex-end; margin-top: .35rem; }
+.at-admin .vm-delete, .at-admin .vm-delete:hover:enabled { background: #962e28; border-color: #962e28; color: white; }
+@media (max-width: 620px) {
+  .vm-search { padding: 1rem; }
+  .vm-controls input { flex-basis: 100%; }
+  .vm-table code { width: 19ch; }
+}

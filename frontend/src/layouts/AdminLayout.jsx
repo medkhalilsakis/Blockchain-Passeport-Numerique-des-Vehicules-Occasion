@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
-import { CarFront, LayoutDashboard, LogOut, Menu, PanelsTopLeft, ShieldCheck, Warehouse, X } from 'lucide-react'
+import { CarFront, FilePlus2, LayoutDashboard, LogOut, Menu, PanelsTopLeft, ShieldCheck, Warehouse, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import '../pages/admin/AdminDashboardPage.css'
 
 const navigation = [
   { to: '/admin', icon: LayoutDashboard, label: 'Tableau de bord', end: true },
   { to: '/admin/garages', icon: Warehouse, label: 'Gestion des garages' },
-  { to: '/admin/vehicles/new', icon: CarFront, label: 'Enregistrement des véhicules' },
+  { to: '/admin/vehicles', icon: CarFront, label: 'Gestion des véhicules', end: true },
+  { to: '/admin/vehicles/new', icon: FilePlus2, label: 'Enregistrement des véhicules' },
 ]
 
 export default function AdminLayout() {

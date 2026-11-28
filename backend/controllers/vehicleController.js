@@ -2,16 +2,9 @@ import { confirmReservation, lookupVehicle, publicVehicle, reserveVehicle } from
 import { z } from 'zod';
 import { createVehicle, getGarageMaintenance, getVehicle, getMaintenance } from '../services/vehicleService.js';
 import { HttpError } from '../middleware/errorHandler.js';
-import { hash, label, vehicleId, walletAddress } from '../utils/validation.js';
+import { hash, vehicleId, vehicleMetadata, vehicleNotes, walletAddress } from '../utils/validation.js';
 
-const vin = /\b(?=[A-HJ-NPR-Z\d]{0,16}\d)[A-HJ-NPR-Z\d]{17}\b/i;
-const publicLabel = label.refine(value => !vin.test(value), 'Retirez le numéro VIN.');
-const registration = z.strictObject({
-  vehicleId, brand: publicLabel, model: publicLabel,
-  year: z.int().min(1886).refine(value => value <= new Date().getUTCFullYear() + 1, 'Année trop élevée.'),
-  transactionHash: hash,
-  additionalInfo: z.string().trim().max(1000).refine(value => !vin.test(value), 'Retirez le numéro VIN.').nullish(),
-});
+const registration = vehicleMetadata.extend({ vehicleId, transactionHash: hash, additionalInfo: vehicleNotes });
 const vehicleParams = z.object({ vehicleId });
 const garageQuery = z.object({ garageWallet: walletAddress });
 

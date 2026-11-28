@@ -73,7 +73,7 @@ export function reserveVehicle(input, requestId = randomUUID()) {
 
 export async function confirmReservation(reservationId, transactionHash, admin) {
   const db = getDatabase();
-  const row = db.prepare('SELECT * FROM VEHICLES WHERE reservation_id=? AND registry_address=?').get(reservationId, registryAddress);
+  const row = db.prepare('SELECT * FROM VEHICLES WHERE reservation_id=? AND registry_address=? AND archived_at IS NULL').get(reservationId, registryAddress);
   if (!row) throw new HttpError(404, 'Réservation introuvable.');
   const expired = row.expires_at <= Math.floor(Date.now() / 1000);
   let minedAt;
@@ -85,7 +85,7 @@ export async function confirmReservation(reservationId, transactionHash, admin) 
   }
   if (minedAt >= row.expires_at) throw new HttpError(410, 'Transaction postérieure à l’expiration de la réservation.');
   const saved = db.prepare(`UPDATE VEHICLES SET status='confirmed',transaction_hash=?
-    WHERE reservation_id=? AND (status='pending' OR transaction_hash=?) RETURNING *`).get(transactionHash, reservationId, transactionHash);
+    WHERE reservation_id=? AND archived_at IS NULL AND (status='pending' OR transaction_hash=?) RETURNING *`).get(transactionHash, reservationId, transactionHash);
   if (!saved) throw new HttpError(409, 'La réservation a changé. Actualisez la fiche.');
   return { ...metadata(saved), vehicleId: saved.vehicle_id, transactionHash: saved.transaction_hash };
 }
@@ -104,16 +104,22 @@ async function verifyMapped(row, plate) {
   if (!info.exists || info.plateCommitment !== expected) throw new HttpError(409, 'La blockchain ne confirme pas l’association de cette matricule.');
 }
 
-export async function lookupVehicle(registrationNumber) {
+export async function findVehicleByPlate(registrationNumber) {
   const plate = normalized(registrationNumber);
-  const row = getDatabase().prepare("SELECT * FROM VEHICLES WHERE registration_lookup_hash=? AND status='confirmed'").get(lookupHash(plate));
-  if (!row) throw new HttpError(404, 'Aucun véhicule trouvé');
+  const row = getDatabase().prepare("SELECT * FROM VEHICLES WHERE registration_lookup_hash=? AND status='confirmed' AND archived_at IS NULL").get(lookupHash(plate));
+  if (!row) return null;
   await verifyMapped(row, plate);
-  return metadata(row);
+  return { ...metadata(row), vehicleId: row.vehicle_id };
+}
+
+export async function lookupVehicle(registrationNumber) {
+  const vehicle = await findVehicleByPlate(registrationNumber);
+  if (!vehicle) throw new HttpError(404, 'Aucun véhicule trouvé');
+  return metadata(vehicle);
 }
 
 export async function publicVehicle(publicId) {
-  const row = getDatabase().prepare("SELECT * FROM VEHICLES WHERE public_id=? AND status!='pending'").get(publicId);
+  const row = getDatabase().prepare("SELECT * FROM VEHICLES WHERE public_id=? AND status!='pending' AND archived_at IS NULL").get(publicId);
   if (!row) throw new HttpError(404, 'Aucun véhicule trouvé');
   if (row.status === 'confirmed') await verifyMapped(row);
   else if (row.plate_salt || row.plate_commitment || row.registration_lookup_hash ||

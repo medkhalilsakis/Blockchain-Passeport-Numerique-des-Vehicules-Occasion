@@ -82,7 +82,7 @@
 .ad-metric dd { margin-top: .18rem; font-size: clamp(1.7rem, 2.5vw, 2.3rem); font-weight: 650; line-height: 1.2; letter-spacing: -.045em; }
 .ad-teal dd:not(.ad-source) { color: #146e65; font-size: clamp(1.3rem, 2.1vw, 1.9rem); line-height: 1.43; overflow-wrap: anywhere; }
 .ad-metric .ad-source { margin-top: .45rem; color: var(--quiet); font-size: .76rem; line-height: 1.45; letter-spacing: 0; font-weight: 400; }
-.ad-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
+.ad-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .85rem; }
 .ad-actions a { display: flex; align-items: center; gap: .7rem; padding: .85rem; font-weight: 600; font-size: .9rem; }
 .ad-action-icon { width: 32px; height: 32px; flex: none; border-radius: 7px; background: #eaf4f1; }
 .ad-actions a > svg { margin-left: auto; color: var(--green); }

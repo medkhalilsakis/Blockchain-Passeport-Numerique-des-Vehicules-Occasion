@@ -68,6 +68,7 @@ export function getDatabase() {
       }
       const columns = new Set(db.pragma('table_info(VEHICLES)').map(column => column.name));
       const additions = {
+        archived_at: "TEXT",
         public_id: "TEXT",
         registration_lookup_hash: "TEXT",
         plate_salt: "TEXT",
