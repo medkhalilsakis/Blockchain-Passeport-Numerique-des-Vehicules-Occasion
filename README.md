@@ -91,105 +91,128 @@ Sur le marché de l'occasion, le trucage du compteur et les historiques d'entret
 
 ---
 
-## 📁 Structure du dépôt
+## 📁 Dossiers utiles au déploiement
 
-```
-passeport-vehicule/
-├── contracts/
-│   └── PasseportVehicule.sol
-├── scripts/
-│   └── deploy.js
-├── test/
-│   └── PasseportVehicule.test.js
-├── frontend/
-│   ├── index.html
-│   ├── app.js
-│   ├── style.css
-│   └── contractInfo.json      # adresse + ABI (généré au déploiement)
-├── docs/                      # diagrammes UML, rapport (slides)
-├── hardhat.config.js
-├── package.json
-└── README.md
-```
-
----
-
-## 🧰 Prérequis
-
-| Outil | Version recommandée |
+| Dossier | Contenu |
 |---|---|
-| Node.js | ≥ 18 (LTS) |
-| npm | ≥ 9 |
-| Hardhat | 2.x (voir `package.json`) |
-| Solidity | ^0.8.20 |
-| MetaMask | Extension navigateur |
-| Navigateur | Chrome / Firefox / Brave |
+| `blockchain/` | Projet Hardhat 3, contrat `contracts/VehicleRegistry.sol` et module de déploiement `ignition/modules/VehicleRegistry.ts`. |
+| `backend/` | API Express, base SQLite et service d’indexation des événements Ethereum. |
+| `frontend/` | Application React/Vite et ABI du contrat dans `src/contracts/VehicleRegistry.json`. |
 
----
+## 🚀 Déploiement local et démarrage d’AutoTrust
 
-## 🚀 Installation et exécution
+Utilisez une version à jour de **Node.js 24 LTS** avec npm. Ouvrez chaque terminal PowerShell à la **racine du dépôt**. Trois processus restent ouverts pendant la démonstration : le nœud Hardhat, l’API Express et le frontend Vite.
 
-### 1. Cloner et installer
+### 1. Installer les dépendances
 
-```bash
-git clone <URL_DU_DEPOT>
-cd passeport-vehicule
-npm install
+À la première installation, installez les dépendances des trois projets depuis la racine.
+
+```powershell
+npm --prefix blockchain ci
+npm --prefix backend ci
+npm --prefix frontend ci
 ```
 
-### 2. Compiler le contrat
+### 2. Terminal 1 — Démarrer le réseau Ethereum
 
-```bash
-npx hardhat compile
-```
-
-### 3. Lancer les tests
-
-```bash
-npx hardhat test
-```
-
-### 4. Démarrer le réseau local (terminal 1)
-
-```bash
+```powershell
+cd blockchain
 npx hardhat node
 ```
 
-Hardhat affiche 20 comptes de test avec de faux ETH. Gardez ce terminal ouvert.
+Laissez ce terminal ouvert. Le RPC écoute sur `http://127.0.0.1:8545` et le chain ID est `31337`. Si le nœud de la démonstration tourne déjà, gardez cette instance : son arrêt fait perdre l’état de la chaîne locale en mémoire.
 
-### 5. Déployer le contrat (terminal 2)
+### 3. Terminal 2 — Déployer VehicleRegistry avec Ignition
 
-```bash
-npx hardhat run scripts/deploy.js --network localhost
+Si le registre est déjà déployé sur le nœud en cours, reprenez son adresse et passez à l’étape 4. Pour un premier déploiement, ouvrez le projet Hardhat et compilez le contrat :
+
+```powershell
+cd blockchain
+npx hardhat compile
 ```
 
-Le script écrit l'adresse et l'ABI du contrat dans `frontend/contractInfo.json`.
+La commande standard utilise le journal `chain-31337`. Sur un **nœud neuf** avec le journal d’une ancienne instance dans le dépôt, choisissez directement la variante avec `--deployment-id` ci-dessous pour conserver cet historique.
 
-### 6. Configurer MetaMask
-
-1. Ajouter un réseau personnalisé :
-   - **Nom** : Hardhat Local
-   - **RPC URL** : `http://127.0.0.1:8545`
-   - **Chain ID** : `31337`
-   - **Symbole** : ETH
-2. Importer 3 ou 4 comptes de test à partir des clés affichées par `npx hardhat node`.
-
-| Compte | Rôle dans la démo |
-|---|---|
-| Compte #0 | Administrateur (déploie le contrat) |
-| Compte #1 | Garage |
-| Compte #2 | Propriétaire / vendeur |
-| Compte #3 | Acheteur |
-
-### 7. Lancer l'interface web
-
-```bash
-npx serve frontend
+```powershell
+npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost
 ```
 
-Puis ouvrir l'adresse affichée (généralement `http://localhost:3000`).
+Ignition affiche l’adresse publique de `VehicleRegistryModule#VehicleRegistry` et la consigne par défaut dans `blockchain/ignition/deployments/chain-31337/deployed_addresses.json`. Notez l’adresse affichée pour configurer les deux applications.
 
-> 💡 Après un redémarrage de `npx hardhat node`, il faut redéployer le contrat et réinitialiser le compte dans MetaMask (*Paramètres → Avancé → Effacer les données d'activité*).
+**Variante pour un nouveau journal.** Choisissez un identifiant encore inutilisé sur ce poste :
+
+```powershell
+npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost --deployment-id demo-locale-01
+```
+
+L’adresse de cette variante se trouve dans `blockchain/ignition/deployments/demo-locale-01/deployed_addresses.json`.
+
+### 4. Relier l’API et le frontend au même contrat
+
+Dans les deux fichiers ci-dessous, remplacez `<adresse affichée par Ignition>` par la **même adresse publique**. Si les fichiers existent déjà, mettez à jour les entrées concernées et conservez les secrets existants.
+
+**`backend/.env`**
+
+```dotenv
+PORT=4000
+RPC_URL=http://127.0.0.1:8545
+CONTRACT_ADDRESS=<adresse affichée par Ignition>
+START_BLOCK=0
+```
+
+L’API exige aussi un `JWT_SECRET` d’au moins 32 octets. La recherche par matricule utilise `PLATE_LOOKUP_SECRET` et `PLATE_SALT_ENCRYPTION_KEY`, deux secrets distincts de 32 octets chacun, encodés en 64 caractères hexadécimaux. Pour une première installation, vous pouvez générer chaque valeur séparément avec `node -p "require('node:crypto').randomBytes(32).toString('hex')"` et la renseigner uniquement dans `backend/.env`.
+
+**`frontend/.env`**
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:4000/api/v1
+VITE_RPC_URL=http://127.0.0.1:8545
+VITE_CONTRACT_ADDRESS=<adresse affichée par Ignition>
+```
+
+Si vous avez modifié l’interface Solidity, actualisez aussi l’ABI du frontend. Depuis le terminal 2, toujours dans `blockchain/` :
+
+```powershell
+Copy-Item artifacts/contracts/VehicleRegistry.sol/VehicleRegistry.json ../frontend/src/contracts/VehicleRegistry.json
+```
+
+### 5. Terminal 3 — Démarrer le backend
+
+```powershell
+cd backend
+npm run dev
+```
+
+Express écoute sur `http://localhost:4000`. Le serveur démarre l’indexeur et SQLite initialise ses tables à l’ouverture de la base.
+
+### 6. Terminal 4 — Démarrer le frontend
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Ouvrez **http://localhost:5173**. Pour signer une transaction, sélectionnez dans MetaMask le réseau **Hardhat Local** avec le RPC `http://127.0.0.1:8545`, le chain ID `31337` et la devise `ETH`. Le compte qui a déployé le registre est administrateur. La recherche publique par matricule fonctionne sans portefeuille.
+
+### 7. Requêtes de vérification
+
+Réutilisez le terminal 2 après le déploiement. Ces requêtes PowerShell sont en lecture seule.
+
+```powershell
+$api = 'http://localhost:4000/api/v1'
+Invoke-RestMethod "$api/health"
+Invoke-RestMethod "$api/blockchain/status"
+Invoke-RestMethod "$api/garages"
+```
+
+`/health` doit retourner `service = AutoTrust` et `status = ok`. Pour valider la connexion Ethereum, vérifiez que `/blockchain/status` retourne `connected = true`, `chainId = 31337` et l’adresse du contrat déployé. La liste des garages peut être vide sur une nouvelle installation.
+
+Pour tester le parcours acheteur, saisissez la matricule d’un véhicule déjà enregistré. Une correspondance vérifiée renvoie son `public_id`. Une matricule inconnue renvoie HTTP 404.
+
+```powershell
+$matricule = Read-Host 'Matricule du véhicule'
+Invoke-RestMethod "$api/vehicles/lookup?registrationNumber=$([uri]::EscapeDataString($matricule))"
+```
 
 ---
 
