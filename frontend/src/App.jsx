@@ -34,7 +34,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/search" element={<SearchVehiclePage />} />
-            <Route path="/vehicle/:vehicleId" element={<VehicleHistoryPage />} />
+            <Route path="/vehicle/:publicId" element={<VehicleHistoryPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/access-denied" element={<AccessDeniedPage />} />
             <Route element={<ProtectedRoute requiredRole="ADMIN" />}>
@@ -50,7 +50,7 @@ export default function App() {
               <Route path="/garage" element={<GarageLayout />}>
                 <Route index element={<GaragePage component={GarageDashboardPage} />} />
                 <Route path="maintenance/new" element={<GaragePage component={AddMaintenancePage} />} />
-                <Route path="vehicules/:vehicleId" element={<GaragePage component={GarageVehiclePage} />} />
+                <Route path="vehicules/:reference" element={<GaragePage component={GarageVehiclePage} />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />

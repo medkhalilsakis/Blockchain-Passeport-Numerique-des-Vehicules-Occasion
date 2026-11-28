@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { isError, isHexString, sha256 } from 'ethers'
 import { ArrowLeft, BadgeCheck, Blocks, CalendarDays, CheckCircle2, CircleAlert, Clock3, Download, FileCheck2, Fingerprint, Gauge, RefreshCw, Wrench } from 'lucide-react'
 import api, { getToken, onTokenCleared } from '../../services/api.js'
@@ -99,9 +99,10 @@ function Timeline({ timeline }) {
   </section>
 }
 
-function Report({ vehicleId, retry }) {
-  const valid = isHexString(vehicleId, 32)
-  const id = vehicleId.toLowerCase()
+function Report({ publicId, retry }) {
+  const navigate = useNavigate()
+  const oldLink = isHexString(publicId, 32)
+  const valid = oldLink || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(publicId)
   const [state, setState] = useState({})
   const [selection, setSelection] = useState(0)
   const heading = useRef(null)
@@ -113,13 +114,27 @@ function Report({ vehicleId, retry }) {
     function update(fields) {
       if (!signal.aborted) setState(previous => ({ ...previous, ...fields }))
     }
-    for (const resource of ['vehicles', 'maintenance']) {
-      getPassportExtras(resource, id, signal).then(response => update({ [resource]: response }))
-    }
     async function read() {
-      let chain
+      let chain, id, meta
       try {
-        chain = await getPassportHistory(id, signal)
+        if (oldLink) {
+          const { data } = await api.get('/vehicles/' + publicId, { signal })
+          if (!signal.aborted) navigate('/vehicle/' + data.public_id, { replace: true })
+          return
+        }
+        const { data } = await api.get('/vehicles/public/' + publicId, { signal })
+        if (data.public_id !== publicId || !isHexString(data.vehicleId, 32) || !data.contractAddress) throw new Error('Réponse de passeport invalide.')
+        meta = data
+        id = data.vehicleId.toLowerCase()
+        update({ vehicles: { data } })
+      } catch (error) {
+        update({ apiError: error.response?.status === 404 ? 'Aucun véhicule trouvé' : error.message })
+        return
+      }
+      if (signal.aborted) return
+      getPassportExtras('maintenance', id, signal).then(maintenance => update({ maintenance }))
+      try {
+        chain = await getPassportHistory(id, signal, meta.contractAddress)
         if (!chain) { update({ missing: true }); return }
         if (signal.aborted) return
         update({ chain })
@@ -133,7 +148,7 @@ function Report({ vehicleId, retry }) {
     }
     void read()
     return () => controller.abort()
-  }, [id, valid])
+  }, [publicId, valid, oldLink, navigate])
   const { chain, vehicles, maintenance, events } = state
   const meta = vehicles?.data
   const fieldFallback = !vehicles ? 'Chargement…' : vehicles.unavailable ? 'Indisponible' : null
@@ -144,17 +159,21 @@ function Report({ vehicleId, retry }) {
   const updated = timeline.at(-1)?.timestamp ?? registration?.args.timestamp
   const garages = [...new Set(timeline.map(row => row.garage))]
   const transactions = [...new Set(timeline.map(row => row.transaction).filter(Boolean))]
-  const problem = !valid ? 'Identifiant invalide. Un passeport commence par 0x suivi de 64 caractères hexadécimaux.'
-    : state.missing ? 'Aucun véhicule enregistré sous cet identifiant.'
+  const problem = !valid ? 'Lien de passeport invalide.'
+    : state.apiError ? state.apiError
+    : state.missing ? (meta?.status === 'legacy_unmapped'
+      ? 'La fiche historique est conservée. La preuve de ce véhicule est introuvable dans le registre Ethereum actuellement accessible.'
+      : 'La preuve de ce véhicule est introuvable dans le registre Ethereum.')
     : state.rpcError ? 'Le registre Ethereum est indisponible. L’historique n’a pas pu être vérifié.' : ''
   return <main className="vh-main" id="contenu">
     <header className="vh-banner"><div className="at-container">
       <Link to="/search"><ArrowLeft size={17} />Rechercher un véhicule</Link>
       <h1 ref={heading} tabIndex={-1}>Passeport <em>numérique</em></h1>
-      <p>Identifiant du passeport</p><code>{vehicleId}</code>
+      {!oldLink && valid && <><p>Référence publique du passeport</p><code>{publicId}</code></>}
+      {meta?.status === 'legacy_unmapped' && <p>Véhicule historique sans matricule associée · {meta.brand} {meta.model} {meta.year}</p>}
     </div></header>
     <div className="at-container vh-body">
-      {problem ? <div className="vh-card vh-message" role="alert"><CircleAlert /><p>{problem}</p>{state.rpcError && <button className="vh-button" onClick={retry}>Réessayer</button>}</div>
+      {problem ? <div className="vh-card vh-message" role="alert"><CircleAlert /><p>{problem}</p>{(state.rpcError || state.apiError) && <button className="vh-button" onClick={retry}>Réessayer</button>}</div>
         : !chain ? <div className="vh-card" role="status">Lecture du véhicule et de ses interventions sur Ethereum…</div>
         : <>
           <div className="vh-summary">
@@ -207,13 +226,13 @@ function Report({ vehicleId, retry }) {
 }
 
 export default function VehicleHistoryPage() {
-  const { vehicleId } = useParams()
+  const { publicId } = useParams()
   const token = useSyncExternalStore(onTokenCleared, getToken)
   const [revision, setRevision] = useState(0)
   return <div className="at-home vh-page">
     <a href="#contenu" className="at-skip">Aller au contenu</a>
     <PublicHeader />
-    <Report key={[vehicleId, token, revision].join('/')} vehicleId={vehicleId} retry={() => setRevision(n => n + 1)} />
+    <Report key={[publicId, token, revision].join('/')} publicId={publicId} retry={() => setRevision(n => n + 1)} />
     <PublicFooter />
   </div>
 }

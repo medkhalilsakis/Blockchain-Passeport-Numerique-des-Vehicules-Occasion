@@ -11,7 +11,15 @@ CREATE TABLE IF NOT EXISTS VEHICLES (
   year INTEGER,
   transaction_hash TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-  additional_info TEXT
+  additional_info TEXT,
+  public_id TEXT,
+  registration_lookup_hash TEXT,
+  plate_salt TEXT,
+  plate_commitment TEXT,
+  registry_address TEXT COLLATE NOCASE,
+  reservation_id TEXT,
+  expires_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'legacy_unmapped' CHECK(status IN ('legacy_unmapped','pending','confirmed'))
 );
 
 CREATE TABLE IF NOT EXISTS GARAGES (

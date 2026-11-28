@@ -73,6 +73,22 @@ export function getWalletPermissions(address) {
   });
 }
 
+export function registrationProof(transactionHash, vehicleId, commitment, admin) {
+  return read(async (contract, provider) => {
+    const receipt = await provider.getTransactionReceipt(transactionHash);
+    if (!receipt || receipt.status !== 1 || receipt.to !== contract.target || receipt.from !== admin ||
+        await contract.admin() !== admin) throw new HttpError(422, 'Reçu de l’administrateur non confirmé pour ce registre.');
+    const expected = contract.filters.VehicleRegistered(vehicleId, commitment, admin);
+    const topics = await expected.getTopicFilter();
+    const log = receipt.logs.find(log => log.address === contract.target && topics.every((topic, i) => log.topics[i] === topic));
+    if (!log) throw new HttpError(422, 'Le reçu ne contient pas l’enregistrement réservé.');
+    const event = contract.interface.parseLog(log);
+    const info = await contract.getVehicleInfo(vehicleId);
+    if (!info.exists || info.plateCommitment !== commitment) throw new HttpError(409, 'Engagement Ethereum différent de la réservation.');
+    return Number(event.args.timestamp);
+  });
+}
+
 export function getFinalizedBlockNumber() {
   return read(async (_contract, provider) => {
     const block = await provider.getBlock('finalized');

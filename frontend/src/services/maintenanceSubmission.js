@@ -92,7 +92,7 @@ export async function uploadProof(key, garage, vehicle, work, proof) {
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.id) || data.status !== 'pending') {
       throw new Error('L’API n’a pas renvoyé un justificatif en attente correspondant à ce fichier.')
     }
-    publish(key, { ...latest, ...work, garage, documentId: data.id, documentHash: data.documentHash,
+    publish(key, { ...latest, public_id: vehicle.public_id, ...work, garage, documentId: data.id, documentHash: data.documentHash,
       filename: proof.file.name, transactionHash: null, logIndex: null })
   } catch (error) {
     publish(key, null, '', error.message)

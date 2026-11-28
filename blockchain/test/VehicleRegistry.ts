@@ -7,6 +7,18 @@ const { ethers, networkHelpers } = await hre.network.create();
 
 describe("VehicleRegistry", function () {
 
+    const commitment = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+        ["string", "bytes32"], ["230TUN2384", ethers.randomBytes(32)]
+    ));
+
+    it("rejects empty and reused commitments and non-admin registrations", async function () {
+        const {registry, garageA} = await networkHelpers.loadFixture(deployFixture);
+        const second = ethers.id("second");
+        await expect(registry.registerVehicle(second, ethers.ZeroHash)).to.be.revertedWith("Invalid plate commitment");
+        await expect(registry.registerVehicle(second, commitment)).to.be.revertedWith("Plate commitment already used");
+        await expect(registry.connect(garageA).registerVehicle(second, ethers.id("other"))).to.be.revertedWith("Only admin can execute this function");
+    });
+
     // Préparation des comptes et du contrat
     async function deployFixture() {
 
@@ -14,7 +26,7 @@ describe("VehicleRegistry", function () {
             await ethers.getSigners();
 
         const registry =
-            await ethers.deployContract("VehicleRegistry");
+            await ethers.deployContract("VehicleRegistry", [ethers.ZeroAddress, []]);
 
         // Identifiant fictif du véhicule
         const vehicleId = ethers.id("VEH-001");
@@ -23,7 +35,7 @@ describe("VehicleRegistry", function () {
         const detailsHash = ethers.id("INVOICE-001");
 
         // Enregistrement du véhicule par l'administrateur
-        await registry.registerVehicle(vehicleId);
+        await registry.registerVehicle(vehicleId, commitment);
 
         // Autorisation du Garage A
         await registry.authorizeGarage(garageA.address);
@@ -37,6 +49,18 @@ describe("VehicleRegistry", function () {
             detailsHash
         };
     }
+
+    it("imports current garage authorizations and preserves the previous registry", async function () {
+        const { registry, garageA, garageB, vehicleId, detailsHash } = await networkHelpers.loadFixture(deployFixture);
+        await registry.connect(garageA).addMaintenance(vehicleId, 42000, 0, detailsHash);
+        const previous = await registry.getAddress();
+        const next = await ethers.deployContract("VehicleRegistry", [previous, [garageA.address]]);
+        expect(await next.authorizedGarages(garageA.address)).to.equal(true);
+        expect(await next.authorizedGarages(garageB.address)).to.equal(false);
+        expect((await registry.getMaintenanceRecord(vehicleId, 0)).mileage).to.equal(42000n);
+        await expect(ethers.deployContract("VehicleRegistry", [previous, [garageB.address]]))
+            .to.be.revertedWith("Garage not authorized");
+    });
 
     // ===================================
     // TEST 1 : ADMINISTRATEUR
@@ -63,6 +87,7 @@ describe("VehicleRegistry", function () {
         const info = await registry.getVehicleInfo(vehicleId);
 
         expect(info.exists).to.equal(true);
+        expect(info.plateCommitment).to.equal(commitment);
         expect(info.lastMileage).to.equal(0n);
         expect(info.recordCount).to.equal(0n);
     });
@@ -77,7 +102,7 @@ describe("VehicleRegistry", function () {
             await networkHelpers.loadFixture(deployFixture);
 
         await expect(
-            registry.registerVehicle(vehicleId)
+            registry.registerVehicle(vehicleId, commitment)
         ).to.be.revertedWith("Vehicle already exists");
     });
 

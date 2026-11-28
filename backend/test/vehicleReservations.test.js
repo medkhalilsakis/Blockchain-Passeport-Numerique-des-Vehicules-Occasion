@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { AbiCoder, keccak256, ZeroHash } from 'ethers';
+import request from 'supertest';
+import { startPlateNetwork } from '../test-support/plateNetwork.js';
+import { normalizeRegistrationNumber } from '../../shared/registrationNumber.mjs';
+
+test('normalisation commune des matricules', () => {
+  assert.equal(normalizeRegistrationNumber(' 230-tun 2384 '), '230TUN2384');
+  assert.equal(normalizeRegistrationNumber('ab-234-cd'), 'AB234CD');
+  for (const value of ['', '1', '../AB123', 'ß123', 'A'.repeat(17)]) assert.throws(() => normalizeRegistrationNumber(value));
+});
+
+test('réservation, preuve réelle, reprise et intégrité de la correspondance', async t => {
+  const { app, admin, garage, registry, db } = await startPlateNetwork(t);
+  const api = request(app);
+  const root = '/api/v1/vehicles';
+  const path = root + '/reservations';
+  const input = { registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: 2021 };
+  const { body: challenge } = await api.post('/api/v1/auth/nonce').send({ address: admin.address }).expect(200);
+  const signature = await admin.signMessage(challenge.message);
+  const { body: session } = await api.post('/api/v1/auth/verify').send({ address: admin.address, signature }).expect(200);
+  const auth = 'Bearer ' + session.token;
+  const key = randomUUID();
+  const reserve = (data, id = randomUUID()) => api.post(path).set('Authorization', auth).set('Idempotency-Key', id).send(data);
+  const lookup = plate => api.get(root + '/lookup').query({ registrationNumber: plate });
+  const confirm = (reservation, hash) => api.post(path + '/' + reservation.reservationId + '/confirm').set('Authorization', auth).send({ transactionHash: hash });
+  await api.post(path).send(input).expect(401);
+  const { body: pending } = await reserve(input, key).expect(201);
+  assert.deepEqual((await reserve(input, key)).body, pending);
+  assert.equal(pending.status, 'pending');
+  await reserve({ ...input, registrationNumber: '230-tun 2384' }).expect(409);
+  await lookup(input.registrationNumber).expect(404);
+  const row = db.prepare('SELECT * FROM VEHICLES WHERE vehicle_id=?').get(pending.vehicleId);
+  assert.ok(!JSON.stringify(row).includes(input.registrationNumber));
+  assert.equal(Buffer.from(row.plate_salt, 'base64').length, 60);
+  const { plateCommitment } = await import('../services/plateCrypto.js');
+  assert.equal(plateCommitment('AB12', ZeroHash), keccak256(AbiCoder.defaultAbiCoder().encode(['string','bytes32'], ['AB12',ZeroHash])));
+  await api.get(root + '/public/' + row.public_id).expect(404);
+  const otherTx = await registry.authorizeGarage(garage.address);
+  await otherTx.wait();
+  await confirm(pending, otherTx.hash).expect(422);
+  const receipt = await (await registry.registerVehicle(pending.vehicleId, pending.plateCommitment)).wait();
+  assert.equal((await registry.getVehicleInfo(pending.vehicleId)).plateCommitment, pending.plateCommitment);
+  const { body: saved } = await confirm(pending, receipt.hash).expect(200);
+  assert.equal(saved.public_id, row.public_id);
+  await confirm(pending, receipt.hash).expect(200);
+  const { body: found } = await lookup('230-tun 2384').expect(200);
+  assert.deepEqual(Object.keys(found).sort(), ['public_id','brand','model','year','status'].sort());
+  assert.equal(found.public_id, saved.public_id);
+  const { body: passport } = await api.get(root + '/public/' + found.public_id).expect(200);
+  assert.equal(passport.vehicleId, pending.vehicleId);
+  assert.equal(passport.contractAddress, registry.target);
+  await lookup('INCONNU').expect(404);
+  db.prepare('UPDATE VEHICLES SET plate_commitment=? WHERE vehicle_id=?').run(ZeroHash, pending.vehicleId);
+  await lookup(input.registrationNumber).expect(409);
+  db.prepare('UPDATE VEHICLES SET plate_commitment=? WHERE vehicle_id=?').run(pending.plateCommitment, pending.vehicleId);
+  const { lookupHash } = await import('../services/plateCrypto.js');
+  db.prepare('UPDATE VEHICLES SET registration_lookup_hash=? WHERE vehicle_id=?').run(lookupHash('AB123CD'),pending.vehicleId);
+  await lookup('AB123CD').expect(409);
+  const wrong = (await reserve({ ...input, registrationNumber: 'AB-124-CD' }).expect(201)).body;
+  const wrongTx = await registry.registerVehicle(wrong.vehicleId, keccak256(ZeroHash));
+  await wrongTx.wait();
+  await confirm(wrong, wrongTx.hash).expect(422);
+  db.prepare("UPDATE VEHICLES SET status='confirmed' WHERE vehicle_id=?").run(wrong.vehicleId);
+  await lookup('AB124CD').expect(409);
+  const { body: expired } = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
+  db.prepare('UPDATE VEHICLES SET expires_at=unixepoch()-100 WHERE vehicle_id=?').run(expired.vehicleId);
+  await confirm(expired, ZeroHash).expect(410);
+  const late = await registry.registerVehicle(expired.vehicleId, expired.plateCommitment);
+  await late.wait();
+  await confirm(expired, late.hash).expect(410);
+  const renewed = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
+  assert.equal(renewed.body.vehicleId, expired.vehicleId);
+  assert.notEqual(renewed.body.reservationId, expired.reservationId);
+  await confirm(renewed.body, late.hash).expect(200);
+  const orphan = (await reserve({ ...input, registrationNumber: 'INDEX-123' }).expect(201)).body;
+  await (await registry.registerVehicle(orphan.vehicleId, orphan.plateCommitment)).wait();
+  const { startBlockchainListener, stopBlockchainListener } = await import('../services/blockchainListener.js');
+  await startBlockchainListener();
+  try {
+    await lookup('index123').expect(200);
+    const log = db.prepare("SELECT args_json FROM BLOCKCHAIN_EVENTS WHERE event_name='VehicleRegistered' AND json_extract(args_json,'$.vehicleId')=?").get(orphan.vehicleId);
+    assert.equal(JSON.parse(log.args_json).plateCommitment, orphan.plateCommitment);
+  } finally { await stopBlockchainListener(); }
+  let status;
+  for (let attempt = 0; attempt < 21 && status !== 429; attempt++) {
+    status = (await lookup('INCONNU')).status;
+    assert.ok(status === 404 || status === 429);
+  }
+  assert.equal(status, 429);
+});

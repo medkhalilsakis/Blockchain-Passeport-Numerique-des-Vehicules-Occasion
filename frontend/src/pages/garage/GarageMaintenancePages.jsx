@@ -27,7 +27,7 @@ function VehicleFile({ vehicleId }) {
   }, [vehicleId])
   return <section className="gd-panel gd-file">
     <h2>{result?.vehicle ? `${result.vehicle.brand} ${result.vehicle.model}` : 'Fiche du véhicule'}</h2>
-    <code>{vehicleId}</code>
+    {result?.vehicle?.public_id && <Link to={'/vehicle/' + result.vehicle.public_id}>Voir le passeport public</Link>}
     {result?.vehicle?.year && <p>Année de fabrication · {result.vehicle.year}</p>}
     {result?.vehicle?.additionalInfo && <p>{result.vehicle.additionalInfo}</p>}
     {!result && <p role="status">Chargement de la fiche…</p>}
@@ -36,10 +36,10 @@ function VehicleFile({ vehicleId }) {
 }
 
 export function GarageVehiclePage({ records, busy, refresh, authorization, error }) {
-  const vehicleId = useParams().vehicleId.toLowerCase()
+  const reference = useParams().reference.toLowerCase()
   const { hash } = useLocation()
   const selected = useRef(null)
-  const history = records?.filter(row => row.vehicleId === vehicleId)
+  const history = records?.filter(row => row.public_id === reference || row.vehicleId === reference)
   useEffect(() => { selected.current?.scrollIntoView({ block: 'center' }) }, [records, hash])
   return <>
     <PageHeading title="Historique du véhicule" busy={busy} refresh={refresh} />
@@ -47,7 +47,7 @@ export function GarageVehiclePage({ records, busy, refresh, authorization, error
     {busy && <p role="status">Chargement de l’historique…</p>}
     {history?.length === 0 && <p className="gd-empty">Aucune intervention de votre garage sur ce véhicule.</p>}
     {history?.length > 0 && <>
-      <VehicleFile key={vehicleId} vehicleId={vehicleId} />
+      <VehicleFile key={reference} vehicleId={history[0].vehicleId} />
       <section className="gd-panel"><header className="gd-panel-head"><h2>Interventions de votre garage</h2></header>
         <ol className="gd-timeline">{history.map(row => {
           const anchor = eventId(row)

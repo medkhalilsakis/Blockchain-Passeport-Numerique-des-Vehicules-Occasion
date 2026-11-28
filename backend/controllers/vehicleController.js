@@ -1,3 +1,4 @@
+import { confirmReservation, lookupVehicle, publicVehicle, reserveVehicle } from '../services/vehicleReservation.js';
 import { z } from 'zod';
 import { createVehicle, getGarageMaintenance, getVehicle, getMaintenance } from '../services/vehicleService.js';
 import { HttpError } from '../middleware/errorHandler.js';
@@ -35,4 +36,26 @@ export function showGarageMaintenance(req, res) {
   const address = req.user.walletAddress;
   if (garageWallet !== address) throw new HttpError(403, 'Accès réservé aux interventions de votre garage.');
   res.set('Cache-Control', 'no-store').json(getGarageMaintenance(address));
+}
+
+export function reserve(req, res) {
+  const input = registration.omit({ vehicleId: true, transactionHash: true })
+    .extend({ registrationNumber: z.string().max(64) }).parse(req.body);
+  const key = z.uuid().optional().parse(req.get('Idempotency-Key'));
+  res.status(201).set('Cache-Control', 'no-store').json(reserveVehicle(input, key));
+}
+
+export async function confirm(req, res) {
+  const id = z.uuid().parse(req.params.reservationId);
+  const { transactionHash } = z.strictObject({ transactionHash: hash }).parse(req.body);
+  res.set('Cache-Control', 'no-store').json(await confirmReservation(id, transactionHash, req.user.address));
+}
+
+export async function lookup(req, res) {
+  const { registrationNumber } = z.strictObject({ registrationNumber: z.string().max(64) }).parse(req.query);
+  res.json(await lookupVehicle(registrationNumber));
+}
+
+export async function publicPassport(req, res) {
+  res.set('Cache-Control', 'no-store').json(await publicVehicle(z.uuid().parse(req.params.publicId)));
 }

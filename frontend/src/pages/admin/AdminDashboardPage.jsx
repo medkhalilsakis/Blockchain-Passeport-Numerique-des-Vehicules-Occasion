@@ -37,7 +37,7 @@ function Maintenance({ records, error }) {
   return <div className="ad-table-scroll" tabIndex={0} role="region" aria-label="Dernières interventions">
     <table><thead><tr><th>Véhicule</th><th>Intervention</th><th>Garage</th><th>Kilométrage</th><th>Date</th></tr></thead>
       <tbody>{records.map(row => <tr key={row.transactionHash + ':' + row.logIndex}>
-        <td>{row.brand && <strong>{row.brand} {row.model}</strong>}<ShortHash value={row.vehicleId} /></td>
+        <td>{row.brand && <strong>{row.brand} {row.model}</strong>}{row.public_id && <Link to={'/vehicle/' + row.public_id}>Passeport</Link>}</td>
         <td>{maintenanceTypes[row.maintenanceType] ?? `Type ${row.maintenanceType}`}</td>
         <td>{row.garageName ?? <ShortHash value={row.garageWallet} />}</td>
         <td>{BigInt(row.mileage).toLocaleString('fr-FR')} km</td>

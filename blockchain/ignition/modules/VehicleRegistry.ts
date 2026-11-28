@@ -6,7 +6,10 @@ export default buildModule(
     "VehicleRegistryModule",
     (m) => {
 
-        const registry = m.contract("VehicleRegistry");
+        const registry = m.contract("VehicleRegistry", [
+            m.getParameter("previousRegistry", "0x0000000000000000000000000000000000000000"),
+            m.getParameter("migratingGarages", []),
+        ]);
 
         return {
             registry

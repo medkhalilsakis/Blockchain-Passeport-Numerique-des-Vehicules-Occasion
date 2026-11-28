@@ -1,3 +1,5 @@
+import api from '../../services/api.js'
+import { lookupPlate } from '../../services/plateLookup.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, ArrowRight, CarFront, Check, CheckCircle2, CircleAlert, FileText, Gauge, LoaderCircle, RefreshCw, Upload, Wallet } from 'lucide-react'
@@ -44,7 +46,7 @@ function IndexStatus({ job, refresh }) {
     <h3>Indexation dans AutoTrust</h3>
     <p role="status">{result.message}</p>
     {result.record
-      ? <Link className="gd-button" to={`/garage/vehicules/${job.vehicleId}#${eventId(result.record)}`}>Consulter l’intervention <ArrowRight size={15} /></Link>
+      ? <Link className="gd-button" to={`/garage/vehicules/${job.public_id ?? result.record.public_id ?? job.vehicleId}#${eventId(result.record)}`}>Consulter l’intervention <ArrowRight size={15} /></Link>
       : <button type="button" className="gd-button" onClick={() => setRevision(n => n + 1)}><RefreshCw size={15} />Vérifier l’indexation</button>}
   </div>
 }
@@ -55,7 +57,7 @@ function VehicleSummary({ vehicle, job }) {
     <div className="am-summary-body"><span className="am-car"><CarFront size={22} /></span>
       <h2 id="am-summary-title">Résumé du véhicule</h2>
       {vehicle ? <dl>
-        <dt>Identifiant du passeport</dt><dd><code>{vehicle.vehicleId}</code></dd>
+        <dt>Passeport</dt><dd>{vehicle.public_id || 'Véhicule vérifié'}</dd>
         <dt><Gauge size={15} />Dernier relevé vérifié</dt><dd className="am-reading">{BigInt(vehicle.lastMileage).toLocaleString('fr-FR')} <small>km</small></dd>
         <dt>Interventions au moment du relevé</dt><dd>{BigInt(vehicle.recordCount).toLocaleString('fr-FR')}</dd>
         {job && <><dt>Identifiant du justificatif</dt><dd><code>{job.documentId}</code></dd></>}
@@ -113,8 +115,10 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
     try {
       if (active === 1) {
         setChecking(true)
-        const snapshot = await checkVehicle(user.address, id.trim().toLowerCase())
-        setVehicle(snapshot); setStep(2)
+        const found = await lookupPlate(id)
+        const { data } = await api.get('/vehicles/public/' + found.public_id)
+        const snapshot = await checkVehicle(user.address, data.vehicleId)
+        setVehicle({ ...snapshot, public_id: found.public_id }); setStep(2)
       } else if (active === 2) {
         const type = work.maintenanceType === '' ? -1 : Number(work.maintenanceType)
         validateWork(work.mileage.trim(), type, work.description, vehicle.lastMileage)
@@ -135,8 +139,8 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
     setVehicle(null); setId(''); setWork(emptyWork); setProof(null); setError(''); setStep(1)
   }
   function changeProof() {
-    setVehicle({ vehicleId: job.vehicleId, lastMileage: job.lastMileage, recordCount: job.recordCount })
-    setId(job.vehicleId)
+    setVehicle({ public_id: job.public_id, vehicleId: job.vehicleId, lastMileage: job.lastMileage, recordCount: job.recordCount })
+    setId('')
     setWork({ mileage: job.mileage, maintenanceType: String(job.maintenanceType), description: job.description })
     setProof(null); setError(''); setStep(3)
     clearSubmission(key)
@@ -158,9 +162,9 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
       <h2>{['Vérifier le passeport', 'Détails de l’intervention', 'Justificatif de l’entretien', 'Valider l’intervention', 'Suivi de l’intervention'][active - 1]}</h2>
       <form onSubmit={next} noValidate>
         <fieldset disabled={blocked}>
-          {active === 1 && <label>Identifiant du passeport véhicule
-            <input name="vehicleId" required value={id} onChange={event => { setId(event.target.value); setVehicle(null); setProof(null); setError('') }} placeholder="0x…" spellCheck={false} />
-            <small>Identifiant de 32 octets, au format 0x suivi de 64 caractères hexadécimaux.</small></label>}
+          {active === 1 && <label>Matricule du véhicule
+            <input name="registrationNumber" required value={id} onChange={event => { setId(event.target.value); setVehicle(null); setProof(null); setError('') }} maxLength={64} placeholder="Exemple : 230TUN2384" spellCheck={false} />
+            <small>Les espaces et les tirets sont acceptés.</small></label>}
           {active === 2 && <>
             <div className="am-pair"><label>Kilométrage actuel (km)<input inputMode="numeric" name="mileage" maxLength={78} value={work.mileage}
               onChange={e => editWork('mileage', e.target.value)} /></label>

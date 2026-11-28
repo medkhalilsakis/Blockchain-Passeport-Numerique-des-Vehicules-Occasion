@@ -1,4 +1,4 @@
-import { id, isHexString } from 'ethers'
+import { isHexString } from 'ethers'
 import api, { getToken } from './api.js'
 import { recoverVehicleRegistration, registerVehicle } from './contractService.js'
 
@@ -15,7 +15,7 @@ export function registrationState(key) {
     let record = null
     try {
       const saved = JSON.parse(sessionStorage.getItem(key))
-      if (isHexString(saved?.vehicleId, 32) && typeof saved.brand === 'string' &&
+      if (saved?.requestId && typeof saved.registrationNumber === 'string' && typeof saved.brand === 'string' &&
           typeof saved.model === 'string' && Number.isInteger(saved.year) &&
           (!saved.transactionHash || isHexString(saved.transactionHash, 32))) record = saved
     } catch { /* Un brouillon illisible peut être remplacé par une nouvelle saisie. */ }
@@ -34,23 +34,8 @@ function publish(key, record, step = '', error = '') {
 }
 
 export function startAnotherVehicle(key) {
-  if (registrationState(key).record?.saved) publish(key, null)
-}
-
-async function saveMetadata(record) {
-  const { vehicleId, brand, model, year, additionalInfo, transactionHash } = record
-  const payload = { vehicleId, brand, model, year, additionalInfo, transactionHash }
-  let vehicle
-  try {
-    vehicle = (await api.post('/vehicles', payload)).data
-  } catch (error) {
-    if (error.response?.status !== 409) throw error
-    // La première écriture a pu aboutir avant la perte de sa réponse HTTP.
-    vehicle = (await api.get(`/vehicles/${vehicleId}`)).data
-  }
-  if (!Object.entries(payload).every(([field, value]) => vehicle?.[field] === value)) {
-    throw new Error('La fiche renvoyée par AutoTrust ne correspond pas à cet enregistrement.')
-  }
+  const { record, step } = registrationState(key)
+  if (!step && (record?.saved || !record?.transactionHash)) publish(key, null)
 }
 
 export async function submitVehicle(key, admin, metadata) {
@@ -60,12 +45,19 @@ export async function submitVehicle(key, admin, metadata) {
   let record = previous.record
   try {
     if (!token) throw new Error('Reconnectez le portefeuille administrateur.')
-    if (!record?.transactionHash) {
-      record = { ...metadata, vehicleId: record?.vehicleId ?? id(crypto.randomUUID()) }
-    }
-    if (previous.record && !record.confirmed) {
+    if (!record?.reservationId) {
+      const sameInput = record && Object.keys(metadata).every(key => record[key] === metadata[key])
+      record = { ...metadata, requestId: sameInput ? record.requestId : crypto.randomUUID() }
+      publish(key, record, 'Réservation de la matricule…')
+      const { registrationNumber, brand, model, year, additionalInfo } = record
+      const { data } = await api.post('/vehicles/reservations', { registrationNumber, brand, model, year, additionalInfo },
+        { headers: { 'Idempotency-Key': record.requestId } })
+      if (data.status !== 'pending' || !isHexString(data.vehicleId, 32) || !isHexString(data.plateCommitment, 32)) throw new Error('Réservation invalide.')
+      record = { ...record, ...data }
       publish(key, record, 'Vérification du registre Ethereum…')
-      const recovery = await recoverVehicleRegistration(record.vehicleId, record.transactionHash)
+    }
+    if (!record.confirmed) {
+      const recovery = await recoverVehicleRegistration(record.vehicleId, record.plateCommitment, record.transactionHash)
       if (recovery?.pending) throw new Error('La transaction attend encore sa confirmation. Réessayez dans quelques instants.')
       if (recovery?.hash) record = { ...record, transactionHash: recovery.hash, confirmed: true }
       else if (record.transactionHash) {
@@ -75,8 +67,13 @@ export async function submitVehicle(key, admin, metadata) {
       }
     }
     if (!record.confirmed) {
+      if (Date.now() / 1000 >= record.expiresAt) {
+        record = { ...record, reservationId: null, requestId: crypto.randomUUID() }
+        throw new Error('Réservation expirée. Validez à nouveau pour la renouveler.')
+      }
+      if (getToken() !== token) throw new Error('Reconnectez le portefeuille administrateur.')
       publish(key, record, 'Confirmez la transaction dans MetaMask…')
-      const receipt = await registerVehicle(record.vehicleId, admin, transaction => {
+      const receipt = await registerVehicle(record.vehicleId, record.plateCommitment, admin, transaction => {
         record = { ...record, transactionHash: transaction.hash }
         publish(key, record, 'Transaction envoyée. En attente de confirmation Ethereum…')
       }, message => publish(key, record, message))
@@ -84,9 +81,11 @@ export async function submitVehicle(key, admin, metadata) {
     }
     publish(key, record, 'Transaction confirmée. Enregistrement de la fiche dans AutoTrust…')
     if (getToken() !== token) throw new Error('Reconnectez le portefeuille pour terminer l’enregistrement de la fiche.')
-    await saveMetadata(record)
-    publish(key, { ...record, saved: true })
+    const { data } = await api.post(`/vehicles/reservations/${record.reservationId}/confirm`, { transactionHash: record.transactionHash })
+    if (data.status !== 'confirmed' || data.vehicleId !== record.vehicleId || data.transactionHash !== record.transactionHash) throw new Error('Confirmation du passeport incohérente.')
+    publish(key, { ...record, publicId: data.public_id, saved: true })
   } catch (error) {
+    if (error.response?.status === 410) record = { ...record, requestId: crypto.randomUUID(), reservationId: null, confirmed: false, transactionHash: null }
     publish(key, record, '', error.message || 'Impossible de terminer l’enregistrement.')
   }
 }

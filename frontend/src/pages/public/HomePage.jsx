@@ -15,7 +15,7 @@ const risks = [
 const steps = [
   { icon: Wrench, title: 'Le garage enregistre l’intervention', text: 'Un garage agréé renseigne le type d’entretien, le kilométrage relevé et le justificatif associé.' },
   { icon: Blocks, title: 'La blockchain conserve la preuve', text: 'La transaction inscrit une référence datée et l’empreinte numérique du justificatif dans le registre.' },
-  { icon: Search, title: 'L’acheteur consulte l’historique', text: 'L’identifiant du véhicule permet de retrouver les interventions enregistrées avant de prendre une décision.' },
+  { icon: Search, title: 'L’acheteur consulte l’historique', text: 'La matricule du véhicule permet de retrouver les interventions enregistrées avant de prendre une décision.' },
 ]
 
 const benefits = [

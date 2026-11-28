@@ -2,12 +2,14 @@ import { useRef, useState, useSyncExternalStore } from 'react'
 import { CarFront, Check, CircleAlert, FileCheck2, Fingerprint, LoaderCircle, Plus, ShieldCheck, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { registrationState, startAnotherVehicle, submitVehicle, subscribeRegistration } from '../../services/vehicleRegistration.js'
+import { normalizeRegistrationNumber } from '../../../../shared/registrationNumber.mjs'
 import './VehicleRegistrationPage.css'
 
 const vin = /\b(?=[A-HJ-NPR-Z\d]{0,16}\d)[A-HJ-NPR-Z\d]{17}\b/i
 
 function validate(data, maxYear) {
   const errors = {}
+  try { normalizeRegistrationNumber(data.registrationNumber) } catch (error) { errors.registrationNumber = error.message }
   for (const field of ['brand', 'model']) {
     if (!data[field]) errors[field] = field === 'brand' ? 'Indiquez la marque.' : 'Indiquez le modèle.'
     else if (data[field].length > 160) errors[field] = 'Utilisez 160 caractères au maximum.'
@@ -29,8 +31,9 @@ function ReferenceCard({ record }) {
       <span className="vr-seal"><Fingerprint size={23} aria-hidden="true" /></span>
       <h2 id="vr-receipt-title">Références du passeport</h2>
       <dl>
-        <dt>Identifiant du véhicule</dt>
-        <dd>{record?.vehicleId ? <code>{record.vehicleId}</code> : 'Généré lors de l’enregistrement'}</dd>
+        <dt>Matricule</dt><dd>{record?.registrationNumber || 'À renseigner'}</dd>
+        {record && <><dt>Véhicule</dt><dd>{record.brand} {record.model} · {record.year}</dd>
+          <dt>Statut</dt><dd>{record.saved ? 'Passeport confirmé' : record.confirmed ? 'Transaction confirmée' : 'Enregistrement en attente'}</dd></>}
         <dt>Hash de transaction</dt>
         <dd>{record?.transactionHash ? <code>{record.transactionHash}</code> : 'Disponible après l’envoi sur Ethereum'}</dd>
       </dl>
@@ -45,17 +48,18 @@ export default function VehicleRegistrationPage() {
   const form = useRef(null)
   const [errors, setErrors] = useState({})
   const maxYear = new Date().getUTCFullYear() + 1
-  const locked = Boolean(step || record?.transactionHash || record?.saved)
+  const locked = Boolean(step || record?.reservationId || record?.transactionHash || record?.saved)
 
   function submit(event) {
     event.preventDefault()
     if (step || user.role !== 'ADMIN') return
-    if (record?.transactionHash) {
+    if (record?.reservationId || record?.transactionHash) {
       void submitVehicle(key, user.address, record)
       return
     }
     const fields = new FormData(event.currentTarget)
     const metadata = {
+      registrationNumber: fields.get('registrationNumber').trim(),
       brand: fields.get('brand').trim(), model: fields.get('model').trim(),
       year: Number(fields.get('year')), additionalInfo: fields.get('additionalInfo').trim() || null,
     }
@@ -89,8 +93,9 @@ export default function VehicleRegistrationPage() {
       <section className="vr-panel" aria-labelledby="vr-form-title">
         <div className="vr-panel-title"><span className="vr-car-icon"><CarFront size={23} aria-hidden="true" /></span>
           <h2 id="vr-form-title">Fiche du véhicule</h2></div>
-        <form ref={form} onSubmit={submit} noValidate key={record?.saved ? 'saved' : 'entry'}>
+        <form ref={form} onSubmit={submit} noValidate key={record?.reservationId || 'entry'}>
           <fieldset disabled={locked}>
+            <label>Matricule<input {...field('registrationNumber')} required maxLength={64} placeholder="Exemple : 230TUN2384" />{message('registrationNumber')}</label>
             <label>Marque<input {...field('brand')} required maxLength={160} />{message('brand')}</label>
             <label>Modèle<input {...field('model')} required maxLength={160} />{message('model')}</label>
             <label>Année de fabrication<input {...field('year')} type="number" inputMode="numeric" required min="1886" max={maxYear} step="1" />{message('year')}</label>
@@ -111,7 +116,9 @@ export default function VehicleRegistrationPage() {
                 {record?.confirmed ? <FileCheck2 size={17} /> : <Wallet size={17} />}
                 {step ? 'Enregistrement en cours…' : record?.confirmed ? 'Synchroniser la fiche' : record?.transactionHash ? 'Vérifier la confirmation' : 'Enregistrer sur la blockchain'}
               </button>}
-            <small><ShieldCheck size={14} aria-hidden="true" />Seul l’identifiant technique est inscrit sur Ethereum.</small>
+            {record?.reservationId && !record.transactionHash && !step &&
+              <button className="ad-btn" type="button" onClick={newVehicle}>Saisir un autre véhicule</button>}
+            <small><ShieldCheck size={14} aria-hidden="true" />Ethereum conserve une preuve cryptographique de la matricule.</small>
           </div>
         </form>
       </section>

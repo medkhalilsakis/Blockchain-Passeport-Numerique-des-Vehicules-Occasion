@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { chainId, registryAddress } from '../config/ethereum.js';
+import { confirmReservation } from './vehicleReservation.js';
 import { getDatabase } from '../database/connection.js';
 import { getContractEvents, getFinalizedBlockNumber } from './contractService.js';
 
@@ -89,6 +90,16 @@ async function follow(nextBlock, signal, ready) {
         if (signal.aborted) return;
         events.sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
         writeBatch(events);
+        for (const event of events) {
+          if (event.name !== 'VehicleRegistered' || !event.args.plateCommitment) continue;
+          const pending = getDatabase().prepare(`SELECT reservation_id FROM VEHICLES
+            WHERE status='pending' AND vehicle_id=? AND plate_commitment=? AND registry_address=? AND expires_at>?`)
+            .get(event.args.vehicleId, event.args.plateCommitment, registryAddress, Number(event.args.timestamp));
+          if (pending) {
+            try { await confirmReservation(pending.reservation_id, event.transactionHash, event.args.registeredBy); }
+            catch (error) { if (![404, 409, 410, 422].includes(error.status)) throw error; }
+          }
+        }
         nextBlock = end + 1;
       }
       if (!signal.aborted) ready(true);

@@ -40,14 +40,14 @@ function RecentHistory({ records, busy }) {
     <table className="gd-table" aria-label="Interventions récentes du garage">
       <thead><tr><th>Identifiant véhicule</th><th>Kilométrage</th><th>Entretien</th><th>Date</th><th>Transaction</th><th>Action</th></tr></thead>
       <tbody>{records.slice(0, limit).map(row => {
-        const vehiclePath = '/garage/vehicules/' + row.vehicleId
+        const vehiclePath = '/garage/vehicules/' + (row.public_id ?? row.vehicleId)
         const historyPath = vehiclePath + '#' + eventId(row)
         return <tr key={eventId(row)} onClick={event => {
           if (!event.target.closest('a') && !window.getSelection()?.toString()) navigate(historyPath)
         }}>
-          <td data-label="Véhicule"><Link className="gd-ref-link" to={historyPath} title={row.vehicleId}
-            aria-label={`Ouvrir l’historique de l’intervention sur ${row.vehicleId}`}>
-            {row.vehicleId.slice(0, 8)}…{row.vehicleId.slice(-6)}</Link></td>
+          <td data-label="Véhicule"><Link className="gd-ref-link" to={historyPath} title={row.public_id ?? 'Véhicule historique'}
+            aria-label={`Ouvrir l’historique de l’intervention du véhicule`}>
+            {row.public_id?.slice(0, 8) ?? 'Véhicule historique'}</Link></td>
           <td data-label="Kilométrage">{row.mileage.toLocaleString('fr-FR')} km</td>
           <td data-label="Entretien">{maintenanceTypes[row.maintenanceType] ?? `Type ${row.maintenanceType}`}</td>
           <td data-label="Date"><time dateTime={new Date(row.blockTimestamp * 1000).toISOString()}>{maintenanceDate.format(row.blockTimestamp * 1000)}</time></td>

@@ -1,27 +1,25 @@
 import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
-import { findRegistryEvent, getRegistryAdmin } from './registryService.js';
+import { confirmReservation } from './vehicleReservation.js';
+import { getRegistryAdmin } from './registryService.js';
 
-const fields = 'vehicle_id AS vehicleId, brand, model, year, additional_info AS additionalInfo, transaction_hash AS transactionHash';
+const fields = 'public_id, status, vehicle_id AS vehicleId, brand, model, year, additional_info AS additionalInfo, transaction_hash AS transactionHash';
 const maintenanceFields = `CAST(mileage AS TEXT) AS mileage, garage_wallet AS garageWallet,
   maintenance_type AS maintenanceType, details_hash AS detailsHash, transaction_hash AS transactionHash,
   log_index AS logIndex, block_timestamp AS blockTimestamp`;
 const source = 'Copie des événements blockchain indexés dans SQLite.';
 
 export async function createVehicle({ vehicleId, brand, model, year, additionalInfo, transactionHash }, admin) {
-  const event = await findRegistryEvent(transactionHash, vehicleId, ['VehicleRegistered']);
-  if (event.args.registeredBy !== admin) throw new HttpError(422, 'Administrateur de l’événement incorrect.');
-
-  const vehicle = getDatabase().prepare(`
-    INSERT INTO VEHICLES (vehicle_id, brand, model, year, additional_info, transaction_hash) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(vehicle_id) DO NOTHING RETURNING ${fields}
-  `).get(vehicleId, brand, model, year, additionalInfo || null, transactionHash);
-  if (!vehicle) throw new HttpError(409, 'Véhicule déjà enregistré.');
-  return vehicle;
+  const row = getDatabase().prepare('SELECT * FROM VEHICLES WHERE vehicle_id=?').get(vehicleId);
+  if (!row?.reservation_id || row.brand !== brand || row.model !== model || row.year !== year || row.additional_info !== (additionalInfo || null)) {
+    throw new HttpError(409, 'Réservez d’abord la matricule de ce véhicule.');
+  }
+  await confirmReservation(row.reservation_id, transactionHash, admin);
+  return getVehicle(vehicleId);
 }
 
 export function getVehicle(vehicleId) {
-  const vehicle = getDatabase().prepare(`SELECT ${fields} FROM VEHICLES WHERE vehicle_id = ?`).get(vehicleId);
+  const vehicle = getDatabase().prepare(`SELECT ${fields} FROM VEHICLES WHERE vehicle_id = ? AND status != 'pending'`).get(vehicleId);
   if (!vehicle) throw new HttpError(404, 'Véhicule introuvable.');
   return vehicle;
 }
@@ -64,7 +62,7 @@ export async function getMaintenance(vehicleId, viewer) {
 
 export function getGarageMaintenance(garageWallet) {
   const records = readMaintenanceRows(`
-    SELECT vehicle_id AS vehicleId, description, document_id AS documentId, ${maintenanceFields}
+    SELECT (SELECT public_id FROM VEHICLES v WHERE v.vehicle_id=MAINTENANCE_RECORDS.vehicle_id) AS public_id, vehicle_id AS vehicleId, description, document_id AS documentId, ${maintenanceFields}
     FROM MAINTENANCE_RECORDS WHERE garage_wallet = ?
   `, garageWallet);
   return { garageWallet, source, records };

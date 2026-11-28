@@ -4,7 +4,7 @@ import { connectWallet, HARDHAT_CHAIN_ID, walletError } from './walletService.js
 
 let readProvider
 
-function getReadProvider() {
+export function getReadProvider() {
   if (!readProvider) {
     const url = import.meta.env.VITE_RPC_URL
     if (!url) throw new Error('VITE_RPC_URL doit désigner le nœud Ethereum local.')
@@ -15,21 +15,28 @@ function getReadProvider() {
   return readProvider
 }
 
-async function registry(provider, signer) {
+async function registry(provider, signer, historicalAddress) {
   const configured = import.meta.env.VITE_CONTRACT_ADDRESS
   if (!isAddress(configured)) throw new Error('VITE_CONTRACT_ADDRESS doit contenir l’adresse du registre déployé.')
-  const address = getAddress(configured)
+  const legacy = historicalAddress && getAddress(historicalAddress) !== getAddress(configured)
+  if (legacy && (signer || historicalAddress.toLowerCase() !== import.meta.env.VITE_LEGACY_CONTRACT_ADDRESS?.toLowerCase())) throw new Error('Registre historique inconnu.')
+  const address = getAddress(legacy ? historicalAddress : configured)
   if (Number(BigInt(await provider.send('eth_chainId', []))) !== HARDHAT_CHAIN_ID) {
     throw new Error('Le registre AutoTrust est configuré pour Hardhat Local (31337).')
   }
   if (await provider.getCode(address) === '0x') throw new Error('Aucun contrat déployé à VITE_CONTRACT_ADDRESS.')
-  return new Contract(address, artifact.abi, signer ?? provider)
+  const abi = legacy ? [
+    ...artifact.abi.filter(entry => !['getVehicleInfo', 'VehicleRegistered'].includes(entry.name)),
+    'function getVehicleInfo(bytes32) view returns(bool exists,uint256 lastMileage,uint256 recordCount)',
+    'event VehicleRegistered(bytes32 indexed vehicleId,address indexed registeredBy,uint256 timestamp)',
+  ] : artifact.abi
+  return new Contract(address, abi, signer ?? provider)
 }
 
-async function withRegistry(operation) {
+async function withRegistry(operation, historicalAddress) {
   try {
     const provider = getReadProvider()
-    const contract = await registry(provider)
+    const contract = await registry(provider, null, historicalAddress)
     return await operation(contract, provider)
   } catch (error) {
     if (error instanceof TypeError || error.code === 'ECONNREFUSED') {
@@ -125,7 +132,7 @@ export const getVehicleInfo = vehicleId => read('getVehicleInfo', vehicleId)
 export const getMaintenanceCount = vehicleId => read('getMaintenanceCount', vehicleId)
 export const getMaintenanceRecord = (vehicleId, index) => read('getMaintenanceRecord', vehicleId, index)
 
-export function getPassportHistory(vehicleId, signal) {
+export function getPassportHistory(vehicleId, signal, contractAddress) {
   return withRegistry(async (contract, provider) => {
     const block = await provider.getBlock('latest')
     const at = { blockTag: block.number }
@@ -149,7 +156,7 @@ export function getPassportHistory(vehicleId, signal) {
     }
     return { lastMileage: info.lastMileage, count, records, address: contract.target,
       chainId: HARDHAT_CHAIN_ID, blockNumber: block.number, blockHash: block.hash, blockTimestamp: block.timestamp }
-  })
+  }, contractAddress)
 }
 
 export function getPassportEvents(vehicleId, snapshot, signal) {
@@ -171,27 +178,32 @@ export function getPassportEvents(vehicleId, snapshot, signal) {
       return { name: event.name, args: event.args, hash: log.transactionHash, index: log.index,
         block: log.blockNumber }
     }).sort((a, b) => a.block - b.block || a.index - b.index)
-  })
+  }, snapshot.address)
 }
 export const isAuthorizedGarage = address => read('authorizedGarages', address)
 export const getAdminAddress = () => read('admin')
-export const registerVehicle = (vehicleId, admin, onSubmitted, onSignatureRequest) =>
-  write('registerVehicle', [vehicleId], admin, { onSubmitted, onSignatureRequest })
-export function recoverVehicleRegistration(vehicleId, transactionHash) {
+export const registerVehicle = (vehicleId, commitment, admin, onSubmitted, onSignatureRequest) =>
+  write('registerVehicle', [vehicleId, commitment], admin, { onSubmitted, onSignatureRequest })
+export function recoverVehicleRegistration(vehicleId, commitment, transactionHash) {
   return withRegistry(async (contract, provider) => {
     const receipt = transactionHash ? await provider.getTransactionReceipt(transactionHash) : null
     if (receipt?.status === 1) {
       const topicHash = contract.interface.getEvent('VehicleRegistered').topicHash
-      if (receipt.logs.some(log => log.address === contract.target && log.topics[0] === topicHash && log.topics[1] === vehicleId)) {
+      if (receipt.logs.some(log => log.address === contract.target && log.topics[0] === topicHash && log.topics[1] === vehicleId && log.topics[2] === commitment)) {
         return { hash: receipt.hash }
       }
     }
     // Retrouve également une transaction accélérée dans MetaMask, dont le hash a changé.
-    const topic = contract.filters.VehicleRegistered(vehicleId)
+    const topic = contract.filters.VehicleRegistered(vehicleId, commitment)
     const head = await provider.getBlockNumber()
     for (let end = head; end >= 0; end -= 2000) {
       const logs = await contract.queryFilter(topic, Math.max(0, end - 1999), end)
-      if (logs.length) return { hash: logs[0].transactionHash }
+      if (logs.length) {
+        const mined = await provider.getTransactionReceipt(logs[0].transactionHash)
+        if (!mined) return { pending: true }
+        if (mined.status === 1 && mined.to === contract.target && mined.blockHash === logs[0].blockHash) return { hash: mined.hash }
+        return { failed: true }
+      }
     }
     if (receipt) return { failed: true }
     if (transactionHash && await provider.getTransaction(transactionHash)) return { pending: true }

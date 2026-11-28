@@ -29,6 +29,7 @@ contract VehicleRegistry {
         bool exists;
         uint256 lastMileage;
         uint256 recordCount;
+        bytes32 plateCommitment;
     }
 
     struct MaintenanceRecord {
@@ -44,6 +45,7 @@ contract VehicleRegistry {
     // ==========================================
 
     mapping(bytes32 => Vehicle) private vehicles;
+    mapping(bytes32 => bool) private usedPlateCommitments;
 
     mapping(
         bytes32 => MaintenanceRecord[]
@@ -55,6 +57,7 @@ contract VehicleRegistry {
 
     event VehicleRegistered(
         bytes32 indexed vehicleId,
+        bytes32 indexed plateCommitment,
         address indexed registeredBy,
         uint256 timestamp
     );
@@ -80,8 +83,19 @@ contract VehicleRegistry {
     // 5. CONSTRUCTOR
     // ==========================================
 
-    constructor() {
+    constructor(address previousRegistry, address[] memory migratingGarages) {
         admin = msg.sender;
+        if (migratingGarages.length > 0) {
+            VehicleRegistry previous = VehicleRegistry(previousRegistry);
+            require(previous.admin() == msg.sender, "Different registry admin");
+            for (uint256 i = 0; i < migratingGarages.length; i++) {
+                address garage = migratingGarages[i];
+                require(previous.authorizedGarages(garage), "Garage not authorized");
+                require(!authorizedGarages[garage], "Duplicate garage");
+                authorizedGarages[garage] = true;
+                emit GarageAuthorized(garage);
+            }
+        }
     }
 
     // ==========================================
@@ -109,7 +123,8 @@ contract VehicleRegistry {
     // ==========================================
 
     function registerVehicle(
-        bytes32 vehicleId
+        bytes32 vehicleId,
+        bytes32 plateCommitment
     ) external onlyAdmin {
 
         require(
@@ -122,14 +137,20 @@ contract VehicleRegistry {
             "Vehicle already exists"
         );
 
+        require(plateCommitment != bytes32(0), "Invalid plate commitment");
+        require(!usedPlateCommitments[plateCommitment], "Plate commitment already used");
+        usedPlateCommitments[plateCommitment] = true;
+
         vehicles[vehicleId] = Vehicle({
             exists: true,
             lastMileage: 0,
-            recordCount: 0
+            recordCount: 0,
+            plateCommitment: plateCommitment
         });
 
         emit VehicleRegistered(
             vehicleId,
+            plateCommitment,
             msg.sender,
             block.timestamp
         );
@@ -246,7 +267,8 @@ contract VehicleRegistry {
         returns (
             bool exists,
             uint256 lastMileage,
-            uint256 recordCount
+            uint256 recordCount,
+            bytes32 plateCommitment
         )
     {
         Vehicle storage vehicle = vehicles[vehicleId];
@@ -259,7 +281,8 @@ contract VehicleRegistry {
         return (
             vehicle.exists,
             vehicle.lastMileage,
-            vehicle.recordCount
+            vehicle.recordCount,
+            vehicle.plateCommitment
         );
     }
 

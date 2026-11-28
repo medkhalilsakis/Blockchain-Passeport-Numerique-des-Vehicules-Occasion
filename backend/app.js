@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 import adminRoutes from './routes/adminRoutes.js';
 import authRoutes from './routes/authRoutes.js';
+import blockchainRoutes from './routes/blockchainRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
 import garageRoutes from './routes/garageRoutes.js';
 import vehicleRoutes from './routes/vehicleRoutes.js';
@@ -30,6 +31,7 @@ app.get('/api/v1/health', (_req, res) => {
 
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/blockchain', blockchainRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1', vehicleRoutes);
 app.use('/api/v1/garages', garageRoutes);

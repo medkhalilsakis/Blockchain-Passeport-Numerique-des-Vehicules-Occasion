@@ -1,0 +1,61 @@
+.connection-status {
+  color: #0f172a;
+  font: 400 1rem/1.5 'DM Sans', system-ui, sans-serif;
+}
+
+.connection-status__header,
+.connection-status__card h3,
+.connection-status__header button,
+.connection-status__state {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+
+.connection-status__header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 1rem; }
+.connection-status__header h2 { margin: 0; font-size: 1.3rem; }
+.connection-status__header button {
+  padding: .55rem .85rem;
+  border: 1px solid #a8c7c5;
+  border-radius: .55rem;
+  background: white;
+  color: #0f655f;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.connection-status__header button:hover:enabled { background: #effaf8; }
+.connection-status__header button:focus-visible { outline: 3px solid #0d9488; outline-offset: 2px; }
+.connection-status__header button:disabled { color: #596777; cursor: wait; }
+
+.connection-status__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .85rem;
+}
+.connection-status__card {
+  min-width: 0;
+  padding: 1.15rem;
+  border: 1px solid #dbe4e8;
+  border-radius: .85rem;
+  background: white;
+}
+.connection-status__card h3 { margin: 0 0 .8rem; font-size: 1rem; }
+.connection-status__card h3 svg { color: #0f766e; }
+.connection-status__card p { margin: .65rem 0 0; color: #475569; font-size: .9rem; overflow-wrap: anywhere; }
+.connection-status__card code { font-variant-numeric: tabular-nums; }
+.connection-status__state {
+  width: fit-content;
+  padding: .2rem .6rem;
+  border-radius: 1rem;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: .85rem;
+  font-weight: 600;
+}
+.connection-status__state[data-state="online"] { background: #e1f5ee; color: #12634f; }
+.connection-status__state[data-state="offline"] { background: #fff0ec; color: #9b3425; }
+@media (prefers-reduced-motion: no-preference) {
+  .connection-status__state svg { animation: connection-status-spin 1s linear infinite; }
+}
+@keyframes connection-status-spin { to { transform: rotate(360deg); } }
