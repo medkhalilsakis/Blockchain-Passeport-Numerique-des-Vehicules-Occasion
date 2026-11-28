@@ -1,5 +1,6 @@
 import { port } from './config/env.js';
 import app from './app.js';
+import { startBlockchainListener, stopBlockchainListener } from './services/blockchainListener.js';
 
 const server = app.listen(port, (error) => {
   if (error) {
@@ -9,4 +10,17 @@ const server = app.listen(port, (error) => {
   }
 
   console.info(`AutoTrust écoute sur le port ${server.address().port}.`);
+  startBlockchainListener().catch(error => {
+    console.error('Démarrage de l’indexeur impossible.', error.message);
+    process.exitCode = 1;
+    server.close();
+  });
 });
+
+function shutdown() {
+  server.close();
+  void stopBlockchainListener();
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

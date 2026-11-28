@@ -21,7 +21,7 @@ const formats = new Map([
 const receive = multer({
   storage: multer.memoryStorage(),
   defParamCharset: 'utf8',
-  limits: { files: 1, fields: 1, parts: 2, fileSize: 5 * 1024 * 1024, fieldSize: 66, fieldNameSize: 32 },
+  limits: { files: 1, fields: 2, parts: 3, fileSize: 5 * 1024 * 1024, fieldSize: 4096, fieldNameSize: 32 },
   fileFilter(_req, file, done) {
     if (!formats.has(file.mimetype)) return done(new HttpError(415, 'Formats acceptés : PDF, JPEG et PNG.'));
     if (/[\\/\p{Cc}\p{Cf}]/u.test(file.originalname)) return done(new HttpError(400, 'Nom de fichier invalide.'));

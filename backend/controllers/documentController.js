@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { createDocument, openDownload, verifyDocument } from '../services/documentService.js';
 import { vehicleId } from '../utils/validation.js';
 
-const uploadFields = z.strictObject({ vehicleId });
+const uploadFields = z.strictObject({ vehicleId, description: z.string().trim().min(1).max(1000).optional() });
 const documentParams = z.object({ id: z.uuid().toLowerCase() });
 
 export async function submitDocument(req, res) {
   const fields = uploadFields.parse(req.body);
-  const document = await createDocument(fields.vehicleId, req.user.address, req.file);
-  res.status(201).set('Cache-Control', 'no-store').json(document);
+  const { reused, ...document } = await createDocument(fields.vehicleId, req.user.address, req.file, fields.description);
+  res.status(reused ? 200 : 201).set('Cache-Control', 'no-store').json(document);
 }
 
 export async function downloadDocument(req, res) {

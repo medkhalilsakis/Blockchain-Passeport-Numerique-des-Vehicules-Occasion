@@ -1,0 +1,45 @@
+.vr-heading { margin: 1.3rem 0 1.7rem; }
+.vr-heading p { margin-top: .65rem; max-width: 64ch; color: var(--quiet); line-height: 1.6; }
+.vr-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(270px, 1fr); align-items: start; gap: clamp(1rem, 2vw, 1.65rem); }
+.vr-panel, .vr-receipt { min-width: 0; overflow: hidden; border-radius: 14px; }
+.vr-panel { border: 1px solid var(--line); background: white; box-shadow: 0 3px 12px rgb(31 57 65 / 4%); }
+.vr-panel-title, .vr-submit { padding: 1.2rem clamp(1rem, 2vw, 1.65rem); }
+.vr-panel-title { display: flex; align-items: center; gap: .8rem; border-bottom: 1px solid var(--line); }
+.vr-car-icon, .vr-seal { display: inline-grid; place-items: center; width: 39px; height: 39px; border-radius: 10px; background: #e0f2eb; color: #157666; }
+.vr-panel fieldset { min-width: 0; border: 0; margin: 0; padding: 1.45rem clamp(1rem, 2vw, 1.65rem); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; }
+.vr-panel label { display: grid; align-content: start; gap: .38rem; min-width: 0; color: #253d4a; font-size: .88rem; font-weight: 650; }
+.vr-panel input, .vr-panel textarea { width: 100%; min-width: 0; padding: .65rem .75rem; border: 1px solid #b7c7cd; border-radius: 7px; background: #fff; color: var(--ink); font: 400 .94rem/1.5 'DM Sans', system-ui, sans-serif; }
+.vr-panel input:disabled, .vr-panel textarea:disabled { color: #3b5261; background: #f6f9f9; opacity: 1; }
+.vr-panel textarea { min-height: 84px; resize: vertical; }
+.vr-panel textarea:focus-visible { outline: 3px solid #1c9f94; outline-offset: 3px; }
+.vr-panel [aria-invalid="true"] { border-color: #ae5445; }
+.vr-panel label small, .vr-submit small { font-size: .8rem; font-weight: 400; line-height: 1.5; color: var(--quiet); }
+.vr-panel label .vr-field-error { color: #9a402e; }
+.vr-notes { grid-column: 1 / -1; }
+.vr-submit { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem 1rem; border-top: 1px solid var(--line); background: #f9fbfb; }
+.vr-submit .ad-btn { gap: .55rem; min-height: 43px; }
+.vr-submit small { display: flex; align-items: center; gap: .35rem; }
+.vr-submit small svg { color: #218273; }
+.vr-panel .vr-notice { display: flex; align-items: flex-start; gap: .6rem; margin: 0 clamp(1rem, 2vw, 1.65rem) 1rem; padding: .8rem; border-radius: 7px; background: #edf5f7; color: #294959; font-size: .88rem; overflow-wrap: anywhere; }
+.vr-notice svg { margin-top: .13rem; }
+.vr-panel .vr-error { background: #fff1ec; color: #893b2d; }
+.vr-panel .vr-success { background: #e6f5ec; color: #17624b; }
+.vr-receipt { background: #122432; color: #f0f6f6; }
+.vr-photo { height: clamp(150px, 16vw, 230px); background: linear-gradient(0deg, #122432, transparent 45%), url('../../assets/home/autotrust-route.webp') center 54% / cover no-repeat; }
+.vr-receipt-body { position: relative; padding: .1rem clamp(1.1rem, 2vw, 1.6rem) 1.5rem; }
+.vr-seal { margin-top: -1.2rem; border: 1px solid #52867c; background: #204b47; color: #9de6cf; }
+.vr-receipt h2 { margin: .8rem 0 1.25rem; }
+.vr-receipt dl { display: grid; gap: .35rem; }
+.vr-receipt dt { font-weight: 600; font-size: .88rem; color: #daeeeb; }
+.vr-receipt dt:not(:first-child) { margin-top: .6rem; padding-top: .9rem; border-top: 1px solid #3c515a; }
+.vr-receipt dd { color: #b7c8ce; font-size: .82rem; }
+.vr-receipt code { user-select: all; font: .8rem/1.55 ui-monospace, Consolas, monospace; color: #a4e4d3; overflow-wrap: anywhere; }
+@media (max-width: 1060px) and (min-width: 851px), (max-width: 740px) {
+  .vr-grid { grid-template-columns: minmax(0, 1fr); }
+  .vr-photo { height: 155px; }
+}
+@media (max-width: 520px) {
+  .vr-heading { margin: .8rem 0 1.2rem; }
+  .vr-panel fieldset { grid-template-columns: 1fr; }
+  .vr-submit .ad-btn { width: 100%; }
+}

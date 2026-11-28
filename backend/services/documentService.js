@@ -7,13 +7,14 @@ import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { fileHash } from '../utils/fileHash.js';
 import { getRegistryAdmin } from './registryService.js';
-import { getVehicle } from './vehicleService.js';
+import { getVehicleInfo } from './contractService.js';
 
 const uploads = fileURLToPath(new URL('../uploads/', import.meta.url));
 const extensions = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 
-export async function createDocument(vehicleId, uploader, file) {
-  getVehicle(vehicleId);
+export async function createDocument(vehicleId, uploader, file, description) {
+  const vehicle = await getVehicleInfo(vehicleId);
+  if (!vehicle.exists) throw new HttpError(404, 'Véhicule introuvable sur la chaîne.');
   const documentHash = await fileHash(file.buffer);
   const id = randomUUID();
   const storageName = `${randomBytes(24).toString('hex')}.${extensions[file.mimetype]}`;
@@ -22,18 +23,28 @@ export async function createDocument(vehicleId, uploader, file) {
   const handle = await open(path, 'wx', 0o600);
   try {
     await handle.writeFile(file.buffer).finally(() => handle.close());
-    const document = getDatabase().prepare(`
-      INSERT INTO DOCUMENTS (id, vehicle_id, uploader_wallet, original_name, storage_name,
-                             document_hash, mime_type, size_bytes, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-      ON CONFLICT(document_hash) DO NOTHING
-      RETURNING id, vehicle_id AS vehicleId, document_hash AS documentHash, mime_type AS mimeType,
-                size_bytes AS sizeBytes, created_at AS createdAt, status
-    `).get(id, vehicleId, uploader, file.originalname, storageName, documentHash, file.mimetype, file.size);
-    if (!document) throw new HttpError(409, 'Un document avec cette empreinte existe déjà.');
-    return document;
+    const db = getDatabase();
+    const result = db.transaction(() => {
+      db.prepare('INSERT INTO REGISTRY_VEHICLES (vehicle_id) VALUES (?) ON CONFLICT DO NOTHING').run(vehicleId);
+      const inserted = db.prepare(`
+        INSERT INTO DOCUMENTS (id, vehicle_id, uploader_wallet, original_name, storage_name,
+                               document_hash, mime_type, size_bytes, status, maintenance_description)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(document_hash) DO NOTHING
+      `).run(id, vehicleId, uploader, file.originalname, storageName, documentHash, file.mimetype, file.size, description ?? null);
+      const document = db.prepare(`
+        SELECT id, vehicle_id AS vehicleId, document_hash AS documentHash, mime_type AS mimeType,
+               size_bytes AS sizeBytes, created_at AS createdAt, status FROM DOCUMENTS
+        WHERE document_hash = ? AND vehicle_id = ? AND uploader_wallet = ? AND maintenance_description IS ?
+      `).get(documentHash, vehicleId, uploader, description ?? null);
+      if (!inserted.changes && (!description || document?.status !== 'pending')) {
+        throw new HttpError(409, 'Un document avec cette empreinte existe déjà.');
+      }
+      return { ...document, reused: !inserted.changes };
+    }).immediate();
+    if (result.reused) await unlink(path);
+    return result;
   } catch (error) {
-    await unlink(path);
+    await unlink(path).catch(cause => { if (cause.code !== 'ENOENT') throw cause; });
     if (error.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') throw new HttpError(404, 'Véhicule introuvable.');
     throw error;
   }

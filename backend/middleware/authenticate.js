@@ -11,7 +11,8 @@ export function authenticate(req, res, next) {
     if (!Number.isSafeInteger(claims.exp) || !isAddress(claims.sub)) {
       throw new jwt.JsonWebTokenError('Claims JWT invalides.');
     }
-    req.user = { address: getAddress(claims.sub) };
+    const walletAddress = getAddress(claims.sub);
+    req.user = { address: walletAddress, walletAddress };
   } catch (error) {
     if (!(error instanceof jwt.JsonWebTokenError)) throw error;
     res.set('WWW-Authenticate', 'Bearer');

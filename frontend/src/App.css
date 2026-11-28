@@ -1,0 +1,11 @@
+.at-entry { box-sizing: border-box; width: min(620px, 89%); margin: clamp(2rem, 9vw, 8rem) auto; color: #0f172a; font: 400 1rem/1.6 'DM Sans', system-ui, sans-serif; overflow-wrap: anywhere; }
+.at-entry > a { display: inline-flex; align-items: center; gap: .5rem; color: #08766d; font-weight: 650; text-decoration: none; }
+.at-entry h1 { font-size: clamp(2.3rem, 6vw, 3.8rem); line-height: 1.05; letter-spacing: -.055em; margin-block: 2rem 1rem; }
+.at-entry form { display: grid; gap: .5rem; }
+.at-entry label { font-weight: 650; }
+.at-entry input { min-width: 0; padding: .8rem; border: 1px solid #7a8c92; border-radius: 5px; font: inherit; }
+.at-entry small { color: #53626b; }
+.at-entry button { border: 0; background: #0b766e; color: white; padding: .8rem 1.1rem; border-radius: 6px; font: inherit; font-weight: 600; width: fit-content; margin-top: .65rem; cursor: pointer; }
+.at-entry button:disabled { opacity: .7; cursor: wait; }
+.at-entry [role="alert"] { color: #952e29; }
+.at-entry :focus-visible { outline: 3px solid #08766d; outline-offset: 3px; }
