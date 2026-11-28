@@ -1,7 +1,7 @@
 import { getAddress, isHexString, MaxUint256, sha256, ZeroHash } from 'ethers'
 import api, { getToken } from './api.js'
 import { getWalletAddress, getWalletChainId, HARDHAT_CHAIN_ID } from './walletService.js'
-import { addMaintenance, getRegistryHead, getVehicleInfo, isAuthorizedGarage, maintenanceEventIndex, recoverMaintenance } from './contractService.js'
+import { addMaintenance, getRegistryHead, getVehicleInfo, isAuthorizedGarage, recoverMaintenance } from './contractService.js'
 import { maintenanceTypes } from '../utils/maintenanceTypes.js'
 
 const sessions = new Map()
@@ -18,9 +18,9 @@ export function submissionState(key) {
           /^\d+$/.test(stored.mileage) && /^\d+$/.test(stored.lastMileage) && /^\d+$/.test(stored.recordCount) &&
           Number.isInteger(stored.maintenanceType) && maintenanceTypes[stored.maintenanceType] &&
           typeof stored.description === 'string' && key.endsWith('.' + getAddress(stored.garage)) &&
-          (!stored.transactionHash || (bytes32(stored.transactionHash) && Number.isSafeInteger(stored.nonce) && Number.isSafeInteger(stored.fromBlock)))) {
+          (!stored.transactionHash || bytes32(stored.transactionHash)) && (!stored.submittedHash || bytes32(stored.submittedHash))) {
         // Un reçu doit être relu sur le réseau après le rechargement de la page.
-        job = { ...stored, logIndex: null }
+        job = { ...stored, logIndex: null, outcome: null, blockNumber: null }
       }
     } catch { /* Le formulaire reste utilisable sans stockage de session. */ }
     sessions.set(key, { job, busy: '', error: '' })
@@ -43,6 +43,28 @@ function publish(key, job, busy = '', error = '') {
 export function clearSubmission(key) {
   const { job, busy } = submissionState(key)
   if (!busy && (!job?.transactionHash || job.logIndex != null)) publish(key, null)
+}
+
+export function prepareMaintenanceRetry(key) {
+  const { job, busy } = submissionState(key)
+  if (busy || !['failed', 'superseded', 'mismatch', 'missing'].includes(job?.outcome)) return
+  publish(key, { ...job, submittedHash: null, transactionHash: null, nonce: null, logIndex: null, blockNumber: null, outcome: null })
+}
+
+async function readReceipt(key, job, walletMessage = '') {
+  const checking = { ...job, submittedHash: job.submittedHash ?? job.transactionHash, logIndex: null, blockNumber: null, outcome: null }
+  publish(key, checking, 'Vérification du reçu sur Hardhat Local…')
+  try {
+    const result = await recoverMaintenance(checking)
+    publish(key, { ...checking, ...result }, '', result.outcome === 'confirmed' ? '' : walletMessage)
+  } catch (error) {
+    publish(key, { ...checking, outcome: 'unknown' }, '', [walletMessage, error.message].filter(Boolean).join(' '))
+  }
+}
+
+export function verifyMaintenanceReceipt(key) {
+  const { job, busy } = submissionState(key)
+  if (!busy && job?.transactionHash) return readReceipt(key, job)
 }
 
 export async function checkVehicle(garage, vehicleId) {
@@ -101,37 +123,29 @@ export async function uploadProof(key, garage, vehicle, work, proof) {
 
 export async function submitMaintenance(key, mileage) {
   let { job, busy } = submissionState(key)
-  if (!job || busy || job.logIndex != null) return
+  if (!job || busy || job.transactionHash) return
   const token = getToken()
   try {
-    let receipt
-    if (job.transactionHash) {
-      publish(key, job, 'Vérification du reçu Ethereum…')
-      const result = await recoverMaintenance(job)
-      if (result.failed) {
-        job = { ...job, transactionHash: null, nonce: null }
-        throw new Error('La transaction a échoué ou a été remplacée. Le justificatif est disponible pour une nouvelle signature.')
-      }
-      if (!result.receipt) throw new Error('La transaction attend son reçu. Vous pouvez vérifier de nouveau sans signer.')
-      receipt = result.receipt
-    } else {
-      publish(key, job, 'Vérification du dernier relevé…')
-      const latest = await checkVehicle(job.garage, job.vehicleId)
-      job = { ...job, ...latest }
-      validateWork(mileage, job.maintenanceType, job.description, latest.lastMileage)
-      const { blockNumber } = await getRegistryHead()
-      job = { ...job, mileage: BigInt(mileage).toString(), fromBlock: blockNumber }
-      if (!token || getToken() !== token) throw new Error('La session a changé. Reconnectez votre portefeuille.')
-      publish(key, job, 'Confirmez la transaction dans MetaMask…')
-      receipt = await addMaintenance(job.vehicleId, BigInt(job.mileage), job.maintenanceType, job.documentHash, job.garage, tx => {
-        job = { ...job, transactionHash: tx.hash, nonce: tx.nonce }
-        publish(key, job, 'Transaction envoyée. En attente du reçu Ethereum…')
-      }, message => publish(key, job, message))
-    }
-    const logIndex = maintenanceEventIndex(receipt, job)
-    publish(key, { ...job, transactionHash: receipt.hash, logIndex })
+    publish(key, job, 'Vérification du dernier relevé…')
+    const latest = await checkVehicle(job.garage, job.vehicleId)
+    job = { ...job, ...latest }
+    validateWork(mileage, job.maintenanceType, job.description, latest.lastMileage)
+    const { blockNumber, blockHash } = await getRegistryHead()
+    job = { ...job, mileage: BigInt(mileage).toString(), fromBlock: blockNumber, fromBlockHash: blockHash }
+    if (!token || getToken() !== token) throw new Error('La session a changé. Reconnectez votre portefeuille.')
+    publish(key, job, 'Confirmez la transaction dans MetaMask…')
+    const receipt = await addMaintenance(job.vehicleId, BigInt(job.mileage), job.maintenanceType, job.documentHash, job.garage, tx => {
+      job = { ...job, transactionHash: tx.hash, submittedHash: tx.hash, nonce: tx.nonce }
+      publish(key, job, 'Transaction envoyée. En attente du reçu Ethereum…')
+    }, message => publish(key, job, message))
+    await readReceipt(key, { ...job, transactionHash: receipt.hash })
   } catch (error) {
-    if (error.cause?.receipt?.status === 0 || error.cause?.cancelled) job = { ...job, transactionHash: null, nonce: null }
+    const cause = error.cause ?? error
+    const rpcData = cause.info?.error?.data ?? cause.data
+    const reportedHash = cause.receipt?.hash ?? rpcData?.txHash ?? rpcData?.transactionHash ??
+      rpcData?.originalError?.data?.txHash ?? cause.transactionHash
+    if (!job.transactionHash && bytes32(reportedHash)) job = { ...job, transactionHash: reportedHash }
+    if (job.transactionHash) return readReceipt(key, job, error.message)
     publish(key, job, '', error.message || 'La demande Ethereum a échoué.')
   }
 }

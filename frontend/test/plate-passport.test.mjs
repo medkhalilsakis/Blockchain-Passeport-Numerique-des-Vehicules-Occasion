@@ -24,8 +24,7 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
-  const operator = await browser.newPage()
-  await operator.addInitScript(({ rpc, address }) => {
+  const installWallet = (page, address) => page.addInitScript(({ rpc, address }) => {
     window.ethereum = { isMetaMask: true, selectedAddress: address, on() {}, removeListener() {},
       async request({ method, params = [] }) {
         if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [address]
@@ -35,7 +34,9 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
         if (response.error) throw Object.assign(new Error(response.error.message), response.error)
         return response.result
       } }
-  }, { rpc, address: admin.address })
+  }, { rpc, address })
+  const operator = await browser.newPage()
+  await installWallet(operator, admin.address)
   await operator.goto(origin + '/login')
   await operator.getByRole('button', { name: 'Connecter MetaMask' }).click()
   await operator.waitForURL('**/admin')
@@ -80,7 +81,66 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
   await operator.waitForURL('**/vehicle/' + row.public_id)
   await (await registry.authorizeGarage(garage.address)).wait()
   const proof = 'Facture de test'
-  await (await registry.connect(garage).addMaintenance(row.vehicle_id, 12345, 0, sha256(toUtf8Bytes(proof)))).wait()
+  const documentHash = sha256(toUtf8Bytes(proof))
+  const maintenance = await registry.connect(garage).addMaintenance(row.vehicle_id, 12345, 0, documentHash)
+  const mined = await maintenance.wait()
+  const workshop = await browser.newPage()
+  await installWallet(workshop, garage.address)
+  await workshop.goto(origin + '/login')
+  await workshop.getByRole('button', { name: 'Connecter MetaMask' }).click()
+  await workshop.waitForURL('**/garage')
+  const job = { garage: garage.address, vehicleId: row.vehicle_id, public_id: row.public_id, documentHash,
+    documentId: crypto.randomUUID(), description: proof, mileage: '12345', lastMileage: '0', recordCount: '0',
+    maintenanceType: 0, filename: 'preuve.pdf', fromBlock: mined.blockNumber - 1, nonce: maintenance.nonce, logIndex: 0 }
+  const key = 'autotrust.maintenance.31337.' + registry.target + '.' + garage.address
+  async function restoreAttempt(transactionHash, fields = {}) {
+    await workshop.evaluate(([key, draft]) => sessionStorage.setItem(key, JSON.stringify(draft)),
+      [key, { ...job, transactionHash, ...fields }])
+    await workshop.goto(origin + '/garage/maintenance/new')
+  }
+  const success = workshop.getByRole('heading', { name: 'Transaction confirmée sur Ethereum', exact: true })
+  await restoreAttempt(maintenance.hash)
+  await success.waitFor()
+  await workshop.getByText(maintenance.hash, { exact: true }).waitFor()
+  // Un ancien logIndex et une intervention réelle au même nonce ne prouvent pas ce hash.
+  const absent = sha256(toUtf8Bytes('tentative absente'))
+  await restoreAttempt(absent)
+  await workshop.getByRole('heading', { name: 'Transaction introuvable sur Hardhat Local' }).waitFor()
+  assert.equal(await success.count(), 0)
+  assert.equal(await workshop.getByRole('heading', { name: 'Indexation dans AutoTrust' }).count(), 0)
+  await restoreAttempt(maintenance.hash, { mileage: '60000' })
+  await workshop.getByRole('heading', { name: 'Intervention non confirmée' }).waitFor()
+  const nonceBefore = await provider.getTransactionCount(garage.address)
+  await provider.send('evm_setAutomine', [false])
+  try {
+    const reverted = await registry.connect(garage).addMaintenance(row.vehicle_id, 1, 0, documentHash, { gasLimit: 250000 })
+    await restoreAttempt(reverted.hash, { nonce: reverted.nonce, mileage: '1' })
+    await workshop.getByRole('heading', { name: 'Transaction en attente' }).waitFor()
+    await provider.send('evm_mine', [])
+    assert.equal((await provider.getTransactionReceipt(reverted.hash)).status, 0)
+    await workshop.getByRole('button', { name: 'Vérifier le reçu', exact: true }).click()
+    await workshop.getByRole('heading', { name: 'Transaction échouée sur Ethereum' }).waitFor()
+    assert.equal(await success.count(), 0)
+    await workshop.getByText(reverted.hash, { exact: true }).waitFor()
+    await workshop.getByRole('button', { name: 'Revenir à la signature' }).click()
+    await workshop.getByRole('button', { name: 'Signer avec MetaMask' }).waitFor()
+    assert.equal(await provider.getTransactionCount(garage.address), nonceBefore + 1)
+  } finally { await provider.send('evm_setAutomine', [true]) }
+  // Le réseau de test est isolé. Simuler la disparition d'un bloc après une vraie signature.
+  const snapshot = await provider.send('evm_snapshot', [])
+  try {
+    await workshop.getByLabel('Kilométrage à inscrire (km)').fill('12500')
+    await workshop.getByRole('button', { name: 'Signer avec MetaMask' }).click()
+    await success.waitFor()
+    const signedHash = await workshop.locator('.am-chain code').first().textContent()
+    assert.equal((await provider.getTransactionReceipt(signedHash)).status, 1)
+    assert.equal(await registry.getMaintenanceCount(row.vehicle_id), 2n)
+    await workshop.getByRole('link', { name: 'Tableau de bord', exact: true }).last().click()
+  } finally { await provider.send('evm_revert', [snapshot]) }
+  await workshop.getByRole('link', { name: 'Ajouter une intervention' }).click()
+  await workshop.getByRole('heading', { name: 'Transaction introuvable sur Hardhat Local' }).waitFor()
+  assert.equal(await success.count(), 0)
+  await workshop.close()
   const buyer = await browser.newPage()
   await buyer.goto(origin + '/search')
   assert.equal(await buyer.evaluate(() => typeof window.ethereum), 'undefined')

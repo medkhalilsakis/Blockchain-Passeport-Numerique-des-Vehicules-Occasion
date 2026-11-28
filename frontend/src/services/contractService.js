@@ -1,4 +1,4 @@
-import { Contract, FetchRequest, getAddress, Interface, isAddress, JsonRpcProvider } from 'ethers'
+import { Contract, FetchRequest, getAddress, isAddress, JsonRpcProvider } from 'ethers'
 import artifact from '../contracts/VehicleRegistry.json'
 import { connectWallet, HARDHAT_CHAIN_ID, walletError } from './walletService.js'
 
@@ -51,9 +51,10 @@ function read(method, ...args) {
 }
 
 export function getRegistryHead() {
-  return withRegistry(async (_contract, provider) => ({
-    chainId: HARDHAT_CHAIN_ID, blockNumber: await provider.getBlockNumber(),
-  }))
+  return withRegistry(async (_contract, provider) => {
+    const block = await provider.getBlock('latest')
+    return { chainId: HARDHAT_CHAIN_ID, blockNumber: block.number, blockHash: block.hash }
+  })
 }
 
 export function countAuthorizedGarages(blockNumber, signal) {
@@ -215,36 +216,59 @@ export const revokeGarage = (address, admin, onSignatureRequest) => write('revok
 export const addMaintenance = (vehicleId, mileage, maintenanceType, detailsHash, garage, onSubmitted, onSignatureRequest) =>
   write('addMaintenance', [vehicleId, mileage, maintenanceType, detailsHash], garage, { onSubmitted, onSignatureRequest })
 
-export function maintenanceEventIndex(receipt, job) {
-  if (receipt?.status !== 1) throw new Error('La transaction ne dispose pas d’un reçu de succès.')
-  const address = getAddress(import.meta.env.VITE_CONTRACT_ADDRESS)
-  const registryInterface = new Interface(artifact.abi)
+function maintenanceEventIndex(contract, receipt, job) {
   for (const log of receipt.logs) {
-    if (log.address !== address) continue
-    const event = registryInterface.parseLog(log)
+    if (log.removed || log.transactionHash !== receipt.hash || log.address !== contract.target) continue
+    const event = contract.interface.parseLog(log)
     if (event?.name === 'MaintenanceAdded' && event.args.vehicleId === job.vehicleId &&
         event.args.garage === job.garage && event.args.detailsHash === job.documentHash &&
         event.args.mileage === BigInt(job.mileage) && Number(event.args.maintenanceType) === job.maintenanceType) return log.index
   }
-  throw new Error('Le reçu ne contient pas l’intervention attendue.')
+  return null
 }
 
 export function recoverMaintenance(job) {
   return withRegistry(async (contract, provider) => {
-    const receipt = await provider.getTransactionReceipt(job.transactionHash)
-    if (receipt) return receipt.status === 1 ? { receipt } : { failed: true }
+    const original = job.submittedHash ?? job.transactionHash
+    async function inspect(hash) {
+      const receipt = await provider.getTransactionReceipt(hash)
+      if (!receipt) return null
+      if (receipt.hash !== hash || (await provider.getBlock(receipt.blockNumber))?.hash !== receipt.blockHash) return { outcome: 'unknown' }
+      if (receipt.from !== job.garage || receipt.to !== contract.target) return { outcome: 'mismatch' }
+      if (hash !== original) {
+        const tx = await provider.getTransaction(hash)
+        const data = contract.interface.encodeFunctionData('addMaintenance', [job.vehicleId, BigInt(job.mileage), job.maintenanceType, job.documentHash])
+        if (!tx || tx.nonce !== job.nonce || tx.data !== data) return { outcome: 'mismatch' }
+      }
+      if (receipt.status === 0) return { outcome: 'failed', transactionHash: hash, blockNumber: receipt.blockNumber }
+      if (receipt.status !== 1) return { outcome: 'unknown' }
+      const logIndex = maintenanceEventIndex(contract, receipt, job)
+      if (logIndex == null) return { outcome: 'mismatch' }
+      return { outcome: 'confirmed', transactionHash: hash, logIndex, blockNumber: receipt.blockNumber }
+    }
+    const direct = await inspect(original)
+    if (direct) return direct
+    if (job.transactionHash !== original) {
+      const replacement = await inspect(job.transactionHash)
+      if (replacement) return replacement
+    }
+    const tx = await provider.getTransaction(original)
+    if (tx) return { outcome: tx.blockNumber == null ? 'pending' : 'unknown' }
+    // Un nonce peut être réutilisé après un redémarrage de Hardhat.
+    if (!Number.isSafeInteger(job.nonce) || !job.fromBlockHash ||
+        (await provider.getBlock(job.fromBlock))?.hash !== job.fromBlockHash) return { outcome: 'missing' }
     const head = await provider.getBlockNumber()
-    if (await provider.getTransactionCount(job.garage, head) <= job.nonce) return { pending: true }
-    // Après une accélération dans MetaMask, retrouver le reçu au même nonce.
+    if (await provider.getTransactionCount(job.garage, head) <= job.nonce) return { outcome: 'missing' }
+    // Une accélération a un autre hash. Relier son reçu à la même demande signée.
     const filter = contract.filters.MaintenanceAdded(job.vehicleId, null, job.garage)
-    for (let from = job.fromBlock; from <= head; from += 2000) {
+    for (let from = job.fromBlock + 1; from <= head; from += 2000) {
       const logs = await contract.queryFilter(filter, from, Math.min(from + 1999, head))
       for (const log of logs) {
         if (log.args.detailsHash !== job.documentHash) continue
         const tx = await log.getTransaction()
-        if (tx.nonce === job.nonce) return { receipt: await log.getTransactionReceipt() }
+        if (tx?.nonce === job.nonce) return await inspect(log.transactionHash) ?? { outcome: 'unknown' }
       }
     }
-    return { failed: true }
+    return { outcome: 'superseded' }
   })
 }

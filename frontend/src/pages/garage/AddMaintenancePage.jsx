@@ -5,13 +5,23 @@ import { Link } from 'react-router'
 import { ArrowLeft, ArrowRight, CarFront, Check, CheckCircle2, CircleAlert, FileText, Gauge, LoaderCircle, RefreshCw, Upload, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { eventId, getGarageHistory } from '../../services/garageMaintenance.js'
-import { checkVehicle, clearSubmission, inspectFile, submissionState, subscribeSubmission, submitMaintenance, uploadProof, validateWork } from '../../services/maintenanceSubmission.js'
+import { checkVehicle, clearSubmission, inspectFile, prepareMaintenanceRetry, submissionState, subscribeSubmission, submitMaintenance, uploadProof, validateWork, verifyMaintenanceReceipt } from '../../services/maintenanceSubmission.js'
 import { maintenanceTypes } from '../../utils/maintenanceTypes.js'
 import { GarageFeedback } from './GarageDashboardPage.jsx'
 import './AddMaintenancePage.css'
 
 const steps = ['Passeport', 'Intervention', 'Justificatif', 'Signature', 'Suivi']
 const emptyWork = { mileage: '', maintenanceType: '', description: '' }
+const receiptMessages = {
+  checking: ['Vérification du reçu', 'Consultation de Hardhat Local pour cette tentative.'],
+  confirmed: ['Transaction confirmée sur Ethereum', 'Le reçu contient l’événement MaintenanceAdded de cette intervention.'],
+  pending: ['Transaction en attente', 'Le nœud connaît cette transaction et attend son inclusion dans un bloc.'],
+  failed: ['Transaction échouée sur Ethereum', 'Le reçu indique un échec. Cette tentative n’a enregistré aucune intervention.'],
+  missing: ['Transaction introuvable sur Hardhat Local', 'Aucune transaction ni aucun reçu pour ce hash. Vérifiez le réseau et l’activité de MetaMask avant toute nouvelle signature.'],
+  mismatch: ['Intervention non confirmée', 'Le reçu ne correspond pas à cette intervention du garage.'],
+  superseded: ['Nonce déjà utilisé', 'Le nœud ne retrouve ni le hash initial ni une autre transaction correspondant à cette intervention au même nonce.'],
+  unknown: ['Confirmation non vérifiée', 'Le reçu n’a pas pu être vérifié sur Hardhat Local. Vous pouvez relancer sa lecture.'],
+}
 
 function IndexStatus({ job, refresh }) {
   const [result, setResult] = useState({ message: 'Vérification de l’indexation…' })
@@ -79,15 +89,19 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const [checking, setChecking] = useState(false)
   const [readingFile, setReadingFile] = useState(false)
   const fileVersion = useRef(0)
-  const initialSubmission = useRef(job)
+  const [initialJob] = useState(job)
+  const initialHash = initialJob?.submittedHash ?? initialJob?.transactionHash
   const active = job ? (job.transactionHash ? 5 : 4) : step
   const blocked = user.role !== 'GARAGE' || authorization !== 'authorized' || Boolean(busy) || checking || readingFile
 
   useEffect(() => () => { fileVersion.current++ }, [])
   useEffect(() => () => { if (proof) URL.revokeObjectURL(proof.url) }, [proof])
   useEffect(() => {
-    const saved = initialSubmission.current
-    if (saved?.transactionHash && saved.logIndex == null) void submitMaintenance(key, saved.mileage)
+    function check() { void verifyMaintenanceReceipt(key) }
+    function onVisible() { if (document.visibilityState === 'visible') check() }
+    check()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [key])
 
   function editWork(field, value) {
@@ -109,6 +123,7 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
 
   async function next(event) {
     event.preventDefault()
+    if (active === 5) { await verifyMaintenanceReceipt(key); return }
     if (blocked) return
     const fields = new FormData(event.currentTarget)
     setError('')
@@ -129,7 +144,7 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
           maintenanceType: Number(work.maintenanceType), description: work.description.trim() }, proof)
       } else if (active === 4) {
         await submitMaintenance(key, fields.get('reviewMileage').trim())
-      } else await submitMaintenance(key, job.mileage)
+      }
     } catch (cause) { setError(cause.message) }
     finally { setChecking(false) }
   }
@@ -145,7 +160,11 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
     setProof(null); setError(''); setStep(3)
     clearSubmission(key)
   }
-  const confirmed = job?.logIndex != null
+  const outcome = job !== initialJob && job?.outcome ? job.outcome : 'checking'
+  const confirmed = outcome === 'confirmed' && job.logIndex != null
+  const [title, description] = receiptMessages[outcome]
+  const replacement = job?.submittedHash && job.submittedHash !== job.transactionHash
+  const restored = initialHash && initialHash === (job?.submittedHash ?? job?.transactionHash)
   const captions = ['Vérifier le passeport', 'Continuer', 'Transmettre le justificatif', 'Signer avec MetaMask', 'Vérifier le reçu']
   return <div className="am-page">
     <Link to="/garage" className="gd-back"><ArrowLeft size={16} />Tableau de bord</Link>
@@ -192,9 +211,12 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
           {active === 5 && <>
             <div className={'am-chain ' + (confirmed ? 'confirmed' : '')}>
               {confirmed ? <CheckCircle2 size={22} /> : <Wallet size={22} />}
-              <div><h3>{confirmed ? 'Transaction confirmée sur Ethereum' : 'Transaction envoyée sur Ethereum'}</h3>
-                <p>{confirmed ? 'Le reçu contient l’événement MaintenanceAdded.' : 'En attente d’un reçu de confirmation.'}</p>
-                <code>{job.transactionHash}</code></div>
+              <div role="status">{restored && <p>Suivi d’une tentative précédente</p>}
+                <h3>{confirmed && replacement ? 'Intervention enregistrée sous un autre hash' : title}</h3>
+                <p>{confirmed && replacement ? 'Le reçu de succès et l’événement MaintenanceAdded correspondent au second hash ci-dessous.' : description}</p>
+                <p>Hash soumis à MetaMask</p><code>{job.submittedHash ?? job.transactionHash}</code>
+                {replacement && <><p>Hash vérifié sur Hardhat Local</p><code>{job.transactionHash}</code></>}
+                {job.blockNumber != null && <p>Bloc {job.blockNumber}</p>}</div>
             </div>
           </>}
         </fieldset>
@@ -203,10 +225,13 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
         {!confirmed && <div className="am-actions">
           {active > 1 && active < 4 && <button type="button" className="gd-button" disabled={blocked} onClick={() => { setError(''); setStep(step - 1) }}><ArrowLeft size={15} />Retour</button>}
           {active === 4 && <button type="button" className="gd-button" disabled={blocked} onClick={changeProof}><ArrowLeft size={15} />Changer de justificatif</button>}
-          <button type="submit" className="gd-button gd-primary" disabled={blocked}>{captions[active - 1]} {active === 4 ? <Wallet size={16} /> : <ArrowRight size={16} />}</button>
+          {active === 5 && ['failed', 'superseded', 'mismatch', 'missing'].includes(outcome) &&
+            <button type="button" className="gd-button" disabled={blocked} onClick={() => prepareMaintenanceRetry(key)}>Revenir à la signature</button>}
+          <button type="submit" className="gd-button gd-primary" disabled={active === 5 ? Boolean(busy) : blocked}>{captions[active - 1]} {active === 4 ? <Wallet size={16} /> : <ArrowRight size={16} />}</button>
         </div>}
       </form>
-      {confirmed && <><IndexStatus job={job} refresh={refresh} /><button className="am-new" type="button" onClick={restart}>Saisir une autre intervention</button></>}
+      {confirmed && <><button className="gd-button" type="button" onClick={() => verifyMaintenanceReceipt(key)}><RefreshCw size={15} />Revérifier le reçu</button>
+        <IndexStatus job={job} refresh={refresh} /><button className="am-new" type="button" onClick={restart}>Saisir une autre intervention</button></>}
     </section><VehicleSummary vehicle={job || vehicle} job={job} /></div>
   </div>
 }
