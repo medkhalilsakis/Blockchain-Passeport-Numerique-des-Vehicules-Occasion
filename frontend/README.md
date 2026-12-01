@@ -1,16 +1,44 @@
-# React + Vite
+# AutoTrust — Interface React
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+L’interface React et Vite permet aux administrateurs d’inscrire les véhicules et d’agréer les garages, aux garages de déclarer les entretiens et aux propriétaires de signer leurs décisions avec MetaMask. La recherche du passeport est publique.
 
-Currently, two official plugins are available:
+## Installation et démarrage
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Depuis la racine du dépôt, installez les dépendances du frontend avec Node.js 24 LTS.
 
-## React Compiler
+```powershell
+npm --prefix frontend ci
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Suivez le [guide de démarrage à la racine](../README.md#installation-locale) pour lancer Hardhat, déployer le contrat et démarrer l’API. Le script de préparation génère `frontend/.env.ownership-v7.local`. Lancez ensuite Vite.
 
-## Expanding the ESLint configuration
+```powershell
+cd frontend
+npm run dev -- --mode ownership-v7 --host localhost --port 5175 --strictPort
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Ouvrez [http://localhost:5175](http://localhost:5175). Utilisez cette origine pour les requêtes autorisées par l’API. Les espaces privés nécessitent MetaMask connecté au réseau **AutoTrust Local** (chaîne 31338). Les pages `/search` et `/vehicle/:publicId` sont accessibles sans portefeuille.
+
+## Configuration Vite
+
+| Variable | Valeur du profil local |
+| --- | --- |
+| `VITE_API_BASE_URL` | `http://localhost:4002/api/v1` |
+| `VITE_RPC_URL` | `http://127.0.0.1:8547` |
+| `VITE_CHAIN_ID` | `31338` |
+| `VITE_CONTRACT_ADDRESS` | Adresse de `VehicleRegistry` générée par Ignition. |
+| `VITE_LEGACY_CONTRACT_ADDRESS` | Vide pour une première installation. |
+
+Les variables `VITE_*` sont accessibles dans le navigateur. Réservez-les aux paramètres publics et redémarrez Vite après leur modification. L’ABI utilisée par ethers.js se trouve dans [`src/contracts/VehicleRegistry.json`](src/contracts/VehicleRegistry.json).
+
+## Vérifications
+
+Le test d’intégration nécessite Google Chrome, les dépendances des trois dossiers et le contrat [compilé par Hardhat](../blockchain/README.md#compilation-et-tests). Depuis `frontend/`, exécutez les tests, ESLint et le build avec le profil généré.
+
+```powershell
+npm test
+npm run lint
+npm run build -- --mode ownership-v7
+```
+
+Vite écrit le build dans `frontend/dist/`.

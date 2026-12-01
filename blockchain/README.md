@@ -1,57 +1,51 @@
-# Sample Hardhat 3 Project (`mocha` and `ethers`)
+# AutoTrust — Registre Ethereum
 
-This project showcases a Hardhat 3 project using `mocha` for tests and the `ethers` library for Ethereum interactions.
+Le contrat [`VehicleRegistry.sol`](contracts/VehicleRegistry.sol) gère les véhicules, l’agrément des garages, les déclarations d’entretien et les décisions du propriétaire. Une déclaration par véhicule peut être en attente. Une approbation met à jour le dernier kilométrage confirmé.
 
-To learn more about Hardhat 3, please visit the [Getting Started guide](https://hardhat.org/docs/getting-started#getting-started-with-hardhat-3). To share your feedback, join our [Hardhat 3](https://hardhat.org/hardhat3-telegram-group) Telegram group or [open an issue](https://github.com/NomicFoundation/hardhat/issues/new) in our GitHub issue tracker.
+## Réseau local de démonstration
 
-## Project Overview
+Depuis la racine du dépôt, installez les dépendances et lancez le nœud avec Node.js 24 LTS.
 
-This example project includes:
+```powershell
+npm --prefix blockchain ci
+cd blockchain
+npx hardhat node --network ownershipNode --hostname 127.0.0.1 --port 8547
+```
 
-- A simple Hardhat configuration file.
-- Foundry-compatible Solidity unit tests.
-- TypeScript integration tests using `mocha` and ethers.js
-- Examples demonstrating how to connect to different types of networks, including locally simulating OP mainnet.
+Dans un autre terminal ouvert à la racine, installez les dépendances du backend si nécessaire puis déployez le registre.
 
-## Usage
+```powershell
+npm --prefix backend ci --ignore-scripts
+node backend/scripts/setupOwnershipLocal.js
+```
 
-### Running Tests
+Hardhat écoute sur `http://127.0.0.1:8547` (chaîne `31338`). Le script utilise [`OwnerReview.ts`](ignition/modules/OwnerReview.ts) pour déployer [`VehicleRegistry.ts`](ignition/modules/VehicleRegistry.ts) et autoriser le relais. Le compte Hardhat n° 0 finance le relais, déploie le registre et en devient administrateur. L’adresse est écrite dans `ignition/deployments/ownership-local-v7/deployed_addresses.json`.
 
-To run all the tests in the project, execute the following command:
+Suivez le [guide principal](../README.md#installation-locale) pour connecter l’API, l’interface et MetaMask. Le [guide du backend](../backend/README.md#sauvegarde-et-nouvelle-session) détaille la conservation des données de la démonstration.
 
-```shell
+## Compilation et tests
+
+Depuis `blockchain/`.
+
+```powershell
+npx hardhat compile
 npx hardhat test
 ```
 
-You can also selectively run the Solidity or `mocha` tests:
+Les [tests du registre](test/VehicleRegistry.ts) utilisent un réseau de test Hardhat. La compilation produit l’ABI dans `artifacts/contracts/VehicleRegistry.sol/VehicleRegistry.json`.
 
-```shell
-npx hardhat test solidity
-npx hardhat test mocha
+## Registre sur le profil historique localhost
+
+Le réseau Hardhat `localhost` pointe vers `http://127.0.0.1:8545` sur la chaîne `31337`. Avec ce nœud déjà actif, exécutez la commande suivante depuis `blockchain/`.
+
+```powershell
+npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost
 ```
 
-### Make a deployment to Sepolia
+Sur ce profil, le module autorise le relais si `RELAYER_ADDRESS` est fourni dans l’environnement ou dans `backend/.env`. Pour autoriser le relais sur un registre déjà déployé, configurez le backend pour ce registre puis lancez `npm --prefix backend run relay:authorize:local` depuis la racine. Le relais doit disposer d’ETH de test.
 
-This project includes an example Ignition module to deploy the contract. You can deploy this module to a locally simulated chain or to Sepolia.
+### Migration d’un registre existant
 
-To run the deployment to a local chain:
+Les passeports historiques confirmés dépendent de leur chaîne d’origine, qui doit encore fournir les blocs, reçus et engagements. Sur cette chaîne, le module accepte `previousRegistry` et `migratingGarages`. Le contrat vérifie l’administrateur du registre source et les agréments. Un passeport rattaché reprend son historique et le portefeuille associé dans le registre source. Les relevés sans décision du propriétaire gardent leur statut historique.
 
-```shell
-npx hardhat ignition deploy ignition/modules/Counter.ts
-```
-
-To run the deployment to Sepolia, you need an account with funds to send the transaction. The provided Hardhat configuration includes a Configuration Variable called `SEPOLIA_PRIVATE_KEY`, which you can use to set the private key of the account you want to use.
-
-You can set the `SEPOLIA_PRIVATE_KEY` variable using the `hardhat-keystore` plugin or by setting it as an environment variable.
-
-To set the `SEPOLIA_PRIVATE_KEY` config variable using `hardhat-keystore`:
-
-```shell
-npx hardhat keystore set SEPOLIA_PRIVATE_KEY
-```
-
-After setting the variable, you can run the deployment with the Sepolia network:
-
-```shell
-npx hardhat ignition deploy --network sepolia ignition/modules/Counter.ts
-```
+Le [guide du backend](../backend/README.md#vérifier-un-registre-historique) contient la commande de vérification en lecture seule. Les [informations de déploiement](deployment-info.md) concernent l’ancien registre de la chaîne 31337.
