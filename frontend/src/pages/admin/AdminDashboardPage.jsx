@@ -7,6 +7,8 @@ import {
 import { useAuth } from '../../context/AuthContext.jsx'
 import api from '../../services/api.js'
 import { countAuthorizedGarages, getRegistryHead } from '../../services/contractService.js'
+import GarageManagementPage from './GarageManagementPage.jsx'
+import VehicleManagementPage from './VehicleManagementPage.jsx'
 import { maintenanceTypes } from '../../utils/maintenanceTypes.js'
 
 const initial = { overview: null, head: null, authorized: null, apiError: '', rpcError: '', countError: '' }
@@ -116,9 +118,18 @@ export default function AdminDashboardPage() {
         <span className="ad-action-icon"><Icon size={19} aria-hidden="true" /></span>{label}<ArrowUpRight size={16} aria-hidden="true" />
       </Link>)}</div>
     </section>
+    <GarageManagementPage key={'garages-'+revision} embedded />
+    <VehicleManagementPage key={'vehicles-'+revision} embedded />
+    <section className="ad-panel" aria-labelledby="ad-ledger"><div className="ad-panel-head"><h2 id="ad-ledger">Transactions indexées</h2></div>
+      {overview?.transactions?.length ? <div className="ad-table-scroll"><table><thead><tr><th>Bloc</th><th>Événement</th><th>Transaction</th></tr></thead><tbody>
+        {overview.transactions.map(event=><tr key={event.tx+':'+event.logIndex}><td>{event.blockNumber}</td><td>{event.action}</td><td><code>{event.tx}</code></td></tr>)}
+      </tbody></table></div> : <p className="ad-empty">{apiError || (overview?'Aucune transaction indexée.':'Chargement…')}</p>}</section>
     <section className="ad-panel" aria-labelledby="ad-maintenance">
       <div className="ad-panel-head"><div><h2 id="ad-maintenance">Dernières interventions</h2>
         <p>Copie des événements blockchain indexés dans SQLite.</p></div><Database size={20} aria-hidden="true" /></div>
+      <section><h2>Contestations des propriétaires</h2>{overview?.disputes?.length ?
+        overview.disputes.map(d=><article key={d.transactionHash}><code>{d.vehicleId}</code><p>{d.reason || 'Motif indisponible dans AutoTrust.'}</p><code>{d.reasonHash}</code></article>):
+        <p>{apiError || (overview?'Aucune contestation indexée.':'Chargement…')}</p>}</section>
       <Maintenance records={overview?.recentMaintenance} error={apiError} />
     </section>
   </>

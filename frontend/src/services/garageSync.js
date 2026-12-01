@@ -10,7 +10,7 @@ export function getGarageReceipts(scope) {
     try {
       const saved = JSON.parse(sessionStorage.getItem(scope))
       if (Array.isArray(saved)) receipts = saved.filter(item =>
-        ['add', 'authorize', 'revoke'].includes(item?.kind) && isAddress(item.walletAddress) &&
+        ['add', 'authorize', 'revoke', 'delete'].includes(item?.kind) && isAddress(item.walletAddress) &&
         isHexString(item.transactionHash, 32) && (item.kind !== 'add' || typeof item.name === 'string'))
     } catch { /* Les reçus restent accessibles en mémoire si le stockage est indisponible. */ }
     pendingByScope.set(scope, receipts)
@@ -34,14 +34,18 @@ export function updateGarageReceipt(scope, receipt, keep) {
   changes.dispatchEvent(new Event('change'))
 }
 
-export async function synchronizeGarage({ kind, walletAddress, name, transactionHash }) {
+export async function synchronizeGarage({ kind, walletAddress, name, street, city, businessPhone, notes, transactionHash }) {
+  if (kind === 'delete') {
+    await api.delete(`/admin/garages/${walletAddress}`, { data: transactionHash ? { transactionHash } : undefined })
+    return
+  }
   let garage
   if (kind === 'revoke' || kind === 'authorize') {
     const response = await api.patch(`/garages/${walletAddress}/status`, { transactionHash })
     garage = response.data
   } else {
     try {
-      const response = await api.post('/garages', { name, walletAddress, transactionHash })
+      const response = await api.post('/admin/garages', { name, walletAddress, street, city, businessPhone, notes, transactionHash })
       garage = response.data
     } catch (error) {
       // Une première écriture peut avoir abouti malgré la perte de sa réponse HTTP.

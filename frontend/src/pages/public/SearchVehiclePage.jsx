@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CircleAlert, Fingerprint, LoaderCircle, Search } from 'lucide-react'
+import api from '../../services/api.js'
 import { lookupPlate } from '../../services/plateLookup.js'
 import { PublicFooter, PublicHeader } from './PublicNavigation.jsx'
 import './SearchVehiclePage.css'
@@ -72,11 +73,31 @@ function VehicleSearch() {
 }
 
 
+function GarageDirectory() {
+  const [state,setState] = useState(null)
+  const [open,setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    api.get('/garages',{signal:controller.signal}).then(({data})=>{
+      if (!controller.signal.aborted) setState({rows:data})
+    }).catch(cause=>{ if (!controller.signal.aborted) setState({error:cause.message}) })
+    return () => controller.abort()
+  },[open])
+  return <details className="at-container sv-directory" onToggle={e=>{setOpen(e.currentTarget.open);if(!e.currentTarget.open)setState(null)}}>
+    <summary>Consulter les garages du registre</summary>
+    {open && (state?.error ? <p role="alert">{state.error}</p> : !state ? <p role="status">Lecture du registre…</p> :
+      state.rows.length ? <ul>{state.rows.map(g=><li key={g.walletAddress}><strong>{g.name || 'Garage sans fiche'}</strong> {g.city} ·
+        {g.status==='authorized'?' Autorisé':' Désactivé'} <code>{g.walletAddress}</code></li>)}</ul> : <p>Aucun garage enregistré.</p>)}
+  </details>
+}
+
 export default function SearchVehiclePage() {
   return <div className="at-home sv-page">
     <a className="at-skip" href="#contenu">Aller au contenu</a>
     <PublicHeader />
     <VehicleSearch />
+    <GarageDirectory />
     <PublicFooter />
   </div>
 }

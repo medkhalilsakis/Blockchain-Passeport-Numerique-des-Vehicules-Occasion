@@ -48,3 +48,7 @@
   .sv-spin { animation: sv-rotate 1s linear infinite; }
   @keyframes sv-rotate { to { transform: rotate(360deg); } }
 }
+.sv-directory { margin-block: 2rem; padding: 1rem; color: #0f172a; border-block: 1px solid #d9e2e4; }
+.sv-directory summary { cursor: pointer; font-weight: 650; }
+.sv-directory li { padding-block: .5rem; overflow-wrap: anywhere; }
+.sv-directory code { display:block; color:#475569; }

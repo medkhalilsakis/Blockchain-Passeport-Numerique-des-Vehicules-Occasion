@@ -46,7 +46,7 @@ export default function HomePage() {
               <p className="at-intro">AutoTrust vous permet de consulter un historique de maintenance vérifiable grâce à la blockchain.</p>
               <div className="at-hero-actions">
                 <SearchLink />
-                <a className="at-button at-secondary" href="/login">Accès garage <ArrowUpRight size={17} aria-hidden="true" /></a>
+                <a className="at-button at-secondary" href="/login">Connexion MetaMask <ArrowUpRight size={17} aria-hidden="true" /></a>
               </div>
             </div>
             <div className="at-scan" aria-hidden="true"><i /><i /><i /><i /></div>

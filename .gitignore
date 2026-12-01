@@ -13,6 +13,12 @@ cache/
 typechain-types/
 coverage/
 
+# Journal propre au nœud de démonstration et à son relais local
+blockchain/ignition/deployments/ownership-local-v6/
+blockchain/ignition/parameters-ownership-local.json
+blockchain/ignition/deployments/ownership-local-v7/
+blockchain/ignition/parameters-ownership-local-v7.json
+
 # Base de données locale
 *.sqlite
 *.sqlite-wal

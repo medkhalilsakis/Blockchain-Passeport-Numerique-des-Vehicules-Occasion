@@ -1,3 +1,6 @@
+import { useAuth } from '../../context/AuthContext.jsx'
+import { expireMaintenance } from '../../services/contractService.js'
+import { statusLabels } from '../../utils/maintenanceStatus.js'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { ArrowLeft } from 'lucide-react'
@@ -35,6 +38,23 @@ function VehicleFile({ vehicleId }) {
   </section>
 }
 
+function Expiration({row,refresh}) {
+  const {user}=useAuth()
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('')
+  const deadline=new Date((row.blockTimestamp+7*86400)*1000)
+  async function expire(){
+    setBusy(true)
+    try {
+      const receipt=await expireMaintenance(row.vehicleId,row.recordIndex,user.address)
+      setMessage('Expiration enregistrée · '+receipt.hash)
+      refresh()
+    } catch(error){setMessage(error.message)} finally{setBusy(false)}
+  }
+  return <div><p>Fin du délai de réponse · {deadline.toLocaleString('fr-FR')}</p>
+    {row.expirationNeedsEvent && <button className="gd-button" disabled={busy} onClick={expire}>Inscrire l’expiration sur Ethereum</button>}
+    {message && <p role="status">{message}</p>}</div>
+}
+
 export function GarageVehiclePage({ records, busy, refresh, authorization, error }) {
   const reference = useParams().reference.toLowerCase()
   const { hash } = useLocation()
@@ -54,6 +74,8 @@ export function GarageVehiclePage({ records, busy, refresh, authorization, error
           const active = hash === '#' + anchor
           return <li key={anchor} id={anchor} className={active ? 'gd-selected' : ''} ref={active ? selected : null}>
             <h3>{maintenanceTypes[row.maintenanceType] ?? `Type ${row.maintenanceType}`}</h3>
+            <strong>{statusLabels[row.status]}</strong>
+            {(row.status==='PENDING' || row.expirationNeedsEvent) && <Expiration row={row} refresh={refresh}/>}
             {row.description && <p>{row.description}</p>}
             <p>{maintenanceDate.format(row.blockTimestamp * 1000)} · {row.mileage.toLocaleString('fr-FR')} km</p>
             <p>Transaction <code>{row.transactionHash}</code></p>

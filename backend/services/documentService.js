@@ -7,14 +7,19 @@ import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { fileHash } from '../utils/fileHash.js';
 import { getRegistryAdmin } from './registryService.js';
-import { getVehicleInfo } from './contractService.js';
+import { readRegistry } from './contractService.js';
 
-const uploads = fileURLToPath(new URL('../uploads/', import.meta.url));
+const uploads = process.env.AUTOTRUST_UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url));
 const extensions = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 
 export async function createDocument(vehicleId, uploader, file, description) {
-  const vehicle = await getVehicleInfo(vehicleId);
-  if (!vehicle.exists) throw new HttpError(404, 'Véhicule introuvable sur la chaîne.');
+  await readRegistry(async (contract,provider) => {
+    const at={blockTag:await provider.getBlockNumber()};
+    await contract.getVehicleInfo(vehicleId,at);
+    const state=await contract.ownershipInfo(vehicleId,at);
+    if (!state.ownershipAccepted || state.owner===uploader || state.pendingIndexPlusOne!==0n)
+      throw new HttpError(409,'Propriété à confirmer, garage identique au propriétaire ou déclaration déjà ouverte.');
+  });
   const documentHash = await fileHash(file.buffer);
   const id = randomUUID();
   const storageName = `${randomBytes(24).toString('hex')}.${extensions[file.mimetype]}`;
@@ -75,8 +80,15 @@ async function openStoredFile(name) {
 export async function openDownload(id, wallet) {
   const document = findDocument(id);
   if (wallet.toLowerCase() !== document.uploader_wallet.toLowerCase() && wallet !== await getRegistryAdmin()) {
-    throw new HttpError(403, 'Accès à ce justificatif refusé.');
+    throw new HttpError(403,'Accès à ce justificatif refusé.');
   }
+  return openDocumentFile(id,document);
+}
+
+// The review controller resolves this ID only after checking the token and its on-chain declaration.
+export function openReviewDocument(id) { return openDocumentFile(id,findDocument(id)); }
+
+async function openDocumentFile(id,document) {
   const handle = await openStoredFile(document.storage_name);
   if (!handle) throw new HttpError(404, 'Fichier du justificatif introuvable.');
   return { handle, mimeType: document.mime_type, filename: `justificatif-${id}.${extensions[document.mime_type]}` };

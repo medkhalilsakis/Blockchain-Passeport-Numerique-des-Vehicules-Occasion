@@ -1,7 +1,7 @@
+import { transactionLabels } from '../../utils/transactionStatus.js'
 import api from '../../services/api.js'
-import { lookupPlate } from '../../services/plateLookup.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { ArrowLeft, ArrowRight, CarFront, Check, CheckCircle2, CircleAlert, FileText, Gauge, LoaderCircle, RefreshCw, Upload, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { eventId, getGarageHistory } from '../../services/garageMaintenance.js'
@@ -10,11 +10,11 @@ import { maintenanceTypes } from '../../utils/maintenanceTypes.js'
 import { GarageFeedback } from './GarageDashboardPage.jsx'
 import './AddMaintenancePage.css'
 
-const steps = ['Passeport', 'Intervention', 'Justificatif', 'Signature', 'Suivi']
+const steps = ['Passeport', 'Intervention', 'Justificatif', 'Déclaration signée', 'Suivi']
 const emptyWork = { mileage: '', maintenanceType: '', description: '' }
 const receiptMessages = {
   checking: ['Vérification du reçu', 'Consultation de Hardhat Local pour cette tentative.'],
-  confirmed: ['Transaction confirmée sur Ethereum', 'Le reçu contient l’événement MaintenanceAdded de cette intervention.'],
+  confirmed: ['Déclaration enregistrée sur Ethereum', 'Le garage a signé la déclaration. La décision du propriétaire est consultable dans le tableau de bord.'],
   pending: ['Transaction en attente', 'Le nœud connaît cette transaction et attend son inclusion dans un bloc.'],
   failed: ['Transaction échouée sur Ethereum', 'Le reçu indique un échec. Cette tentative n’a enregistré aucune intervention.'],
   missing: ['Transaction introuvable sur Hardhat Local', 'Aucune transaction ni aucun reçu pour ce hash. Vérifiez le réseau et l’activité de MetaMask avant toute nouvelle signature.'],
@@ -53,7 +53,7 @@ function IndexStatus({ job, refresh }) {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [job, revision, refresh])
   return <div className="am-index">
-    <h3>Indexation dans AutoTrust</h3>
+    <h3>Indexation dans AutoTrust</h3><p>{transactionLabels[result.record ? 'INDEXED' : 'SYNC_PENDING']}</p>
     <p role="status">{result.message}</p>
     {result.record
       ? <Link className="gd-button" to={`/garage/vehicules/${job.public_id ?? result.record.public_id ?? job.vehicleId}#${eventId(result.record)}`}>Consulter l’intervention <ArrowRight size={15} /></Link>
@@ -81,7 +81,8 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const key = `autotrust.maintenance.${user.chainId}.${import.meta.env.VITE_CONTRACT_ADDRESS}.${user.address}`
   const { job, busy, error: actionError } = useSyncExternalStore(subscribeSubmission, () => submissionState(key))
   const [step, setStep] = useState(1)
-  const [id, setId] = useState('')
+  const { state } = useLocation()
+  const [id, setId] = useState(state?.registrationNumber || '')
   const [vehicle, setVehicle] = useState(null)
   const [work, setWork] = useState(emptyWork)
   const [proof, setProof] = useState(null)
@@ -92,7 +93,8 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const [initialJob] = useState(job)
   const initialHash = initialJob?.submittedHash ?? initialJob?.transactionHash
   const active = job ? (job.transactionHash ? 5 : 4) : step
-  const blocked = user.role !== 'GARAGE' || authorization !== 'authorized' || Boolean(busy) || checking || readingFile
+  const blocked = !user.roles.includes('GARAGE') || authorization !== 'authorized' || Boolean(busy) || checking || readingFile
+
 
   useEffect(() => () => { fileVersion.current++ }, [])
   useEffect(() => () => { if (proof) URL.revokeObjectURL(proof.url) }, [proof])
@@ -130,10 +132,9 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
     try {
       if (active === 1) {
         setChecking(true)
-        const found = await lookupPlate(id)
-        const { data } = await api.get('/vehicles/public/' + found.public_id)
+        const { data } = await api.get('/garage/vehicles/lookup', {params:{registrationNumber:id}})
         const snapshot = await checkVehicle(user.address, data.vehicleId)
-        setVehicle({ ...snapshot, public_id: found.public_id }); setStep(2)
+        setVehicle({ ...snapshot, public_id: data.public_id }); setStep(2)
       } else if (active === 2) {
         const type = work.maintenanceType === '' ? -1 : Number(work.maintenanceType)
         validateWork(work.mileage.trim(), type, work.description, vehicle.lastMileage)
@@ -165,7 +166,7 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const [title, description] = receiptMessages[outcome]
   const replacement = job?.submittedHash && job.submittedHash !== job.transactionHash
   const restored = initialHash && initialHash === (job?.submittedHash ?? job?.transactionHash)
-  const captions = ['Vérifier le passeport', 'Continuer', 'Transmettre le justificatif', 'Signer avec MetaMask', 'Vérifier le reçu']
+  const captions = ['Vérifier le passeport', 'Continuer', 'Transmettre le justificatif', 'Signer la déclaration avec MetaMask', 'Vérifier le reçu']
   return <div className="am-page">
     <Link to="/garage" className="gd-back"><ArrowLeft size={16} />Tableau de bord</Link>
     <header className="am-header"><h1>Ajouter une intervention</h1><p>Renseignez l’entretien et son justificatif pour l’inscrire dans le passeport du véhicule.</p></header>
@@ -203,7 +204,7 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
             </figure>}
           </>}
           {active === 4 && <>
-            <dl className="am-review"><dt>Intervention</dt><dd>{maintenanceTypes[job.maintenanceType]}</dd>
+            <dl className="am-review"><dt>Transaction</dt><dd>{transactionLabels[job.stage] ?? transactionLabels.IDLE}</dd><dt>Intervention</dt><dd>{maintenanceTypes[job.maintenanceType]}</dd>
               <dt>Description</dt><dd>{job.description}</dd><dt>Justificatif transmis</dt><dd>{job.filename}</dd>
               <dt>Empreinte SHA-256</dt><dd><code>{job.documentHash}</code></dd></dl>
             <label>Kilométrage à inscrire (km)<input name="reviewMileage" inputMode="numeric" maxLength={78} defaultValue={job.mileage} /></label>
@@ -213,14 +214,14 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
               {confirmed ? <CheckCircle2 size={22} /> : <Wallet size={22} />}
               <div role="status">{restored && <p>Suivi d’une tentative précédente</p>}
                 <h3>{confirmed && replacement ? 'Intervention enregistrée sous un autre hash' : title}</h3>
-                <p>{confirmed && replacement ? 'Le reçu de succès et l’événement MaintenanceAdded correspondent au second hash ci-dessous.' : description}</p>
+                <p>{confirmed && replacement ? 'Le reçu de succès et l’événement MaintenanceSubmitted correspondent au second hash ci-dessous.' : description}</p>
                 <p>Hash soumis à MetaMask</p><code>{job.submittedHash ?? job.transactionHash}</code>
                 {replacement && <><p>Hash vérifié sur Hardhat Local</p><code>{job.transactionHash}</code></>}
                 {job.blockNumber != null && <p>Bloc {job.blockNumber}</p>}</div>
             </div>
           </>}
         </fieldset>
-        {(error || (active >= 3 && actionError)) && <p className="am-error" role="alert"><CircleAlert size={17} />{error || actionError}</p>}
+        {(error || actionError) && <p className="am-error" role="alert"><CircleAlert size={17} />{error || actionError}</p>}
         {(checking || readingFile || busy) && <p className="am-wait" role="status"><LoaderCircle size={16} className="gd-spin" />{busy || (readingFile ? 'Vérification du fichier…' : 'Lecture du registre…')}</p>}
         {!confirmed && <div className="am-actions">
           {active > 1 && active < 4 && <button type="button" className="gd-button" disabled={blocked} onClick={() => { setError(''); setStep(step - 1) }}><ArrowLeft size={15} />Retour</button>}

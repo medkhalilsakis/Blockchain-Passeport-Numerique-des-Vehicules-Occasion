@@ -1,3 +1,4 @@
+import { statuses } from '../utils/maintenanceStatus.js'
 import { isHexString } from 'ethers'
 import api from './api.js'
 
@@ -37,7 +38,7 @@ export function passportTimeline(records, events, indexedRows) {
     matches.get(key).count++
   }
   for (const event of events) {
-    if (event.name !== 'MaintenanceAdded') continue
+    if (!['MaintenanceAdded','MaintenanceSubmitted'].includes(event.name)) continue
     matches.get(chainRecordKey(event.args))?.logs.push(event)
   }
   // Des interventions identiques sont départagées par l’ordre du contrat et du journal.
@@ -49,7 +50,10 @@ export function passportTimeline(records, events, indexedRows) {
     const candidates = indexed.get(key) ?? []
     const extra = log ? candidates.find(row => row.transactionHash?.toLowerCase() === log.hash && row.logIndex === log.index)
       : candidates.length === 1 ? candidates[0] : null
-    return { index, mileage: record.mileage, timestamp: record.timestamp, garage: record.garage,
+    const decisionEvent = events.find(e => e.name === ['','MaintenanceApproved','MaintenanceRejected','MaintenanceExpired'][Number(record.status)]
+      && e.args.recordIndex === BigInt(index) && e.args.timestamp === record.decisionTimestamp
+      && (e.args.owner ?? e.args.caller) === record.decisionBy)
+    return { index, decisionTransaction:decisionEvent?.hash, garageName:extra?.garageName, status: statuses[Number(record.status ?? 4)], decisionBy:record.decisionBy, decisionTimestamp:record.decisionTimestamp, reasonHash:record.decisionReasonHash, mileage: record.mileage, timestamp: record.timestamp, garage: record.garage,
       type: Number(record.maintenanceType), hash: record.detailsHash, transaction: log?.hash,
       description: typeof extra?.description === 'string' ? extra.description.trim() : '',
       documentId: /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(extra?.documentId) ? extra.documentId : null }

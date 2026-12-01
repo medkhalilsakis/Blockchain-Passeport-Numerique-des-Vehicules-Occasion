@@ -2,7 +2,7 @@ import { port } from './config/env.js';
 import app from './app.js';
 import { startBlockchainListener, stopBlockchainListener } from './services/blockchainListener.js';
 
-const server = app.listen(port, (error) => {
+const server = app.listen(port, process.env.HOST || undefined, (error) => {
   if (error) {
     console.error('Démarrage du serveur AutoTrust impossible.', error);
     process.exitCode = 1;

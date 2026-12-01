@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowUpRight, CarFront, ChevronLeft, ChevronRight, CircleAlert, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import api from '../../services/api.js'
+import { getAddress, ZeroAddress } from 'ethers'
+import { useAuth } from '../../context/AuthContext.jsx'
+import { assignVehicleOwner, ownershipInfo } from '../../services/contractService.js'
 import './VehicleManagementPage.css'
 
 function VehicleDialog({ action, vehicle, onClose, onSaved }) {
@@ -9,16 +12,31 @@ function VehicleDialog({ action, vehicle, onClose, onSaved }) {
   const submitting = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pendingOwner, setPendingOwner] = useState(false)
+  const [holder, setHolder] = useState(null)
+  const [updatingContact,setUpdatingContact]=useState(false)
   const editing = action === 'edit'
+  const assigning = action === 'owner'
+  const { user } = useAuth()
   useEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     return () => dialog.close()
   }, [])
+  useEffect(() => {
+    if (!assigning) return
+    let active = true
+    ownershipInfo(vehicle.vehicleId).then(({owner,pendingOwner}) => {
+      const address = owner === ZeroAddress ? pendingOwner : owner
+      if (active) { setHolder(address); setPendingOwner(owner === ZeroAddress && pendingOwner !== ZeroAddress) }
+    }).catch(cause => { if (active) setError(cause.message) })
+    return () => { active = false }
+  }, [assigning, vehicle.vehicleId])
 
   async function submit(event) {
     event.preventDefault()
-    if (submitting.current) return
+    if (submitting.current || (assigning && holder !== ZeroAddress && !updatingContact)) return
+    const form = new FormData(event.currentTarget)
     const url = '/admin/vehicles/' + vehicle.public_id
     const changes = {}
     if (editing) {
@@ -35,6 +53,23 @@ function VehicleDialog({ action, vehicle, onClose, onSaved }) {
     setBusy(true)
     setError('')
     try {
+      if (assigning) {
+        let address
+        try { address = getAddress(updatingContact ? holder : form.get('owner').trim()) } catch { throw new Error('Adresse Ethereum du propriétaire invalide.') }
+        if (address === ZeroAddress) throw new Error('Indiquez le portefeuille du propriétaire.')
+        const owner={
+          wallet:address,name:form.get('ownerName'),email:form.get('ownerEmail'),phone:form.get('ownerPhone'),verified:form.has('verified')
+        }
+        if (updatingContact) {
+          await api.put(url+'/owner-contact',owner)
+          onSaved('Coordonnées du propriétaire mises à jour.')
+          return
+        }
+        await api.post(url+'/owner-assignment',{registrationNumber:form.get('registrationNumber'),owner})
+        await assignVehicleOwner(vehicle.vehicleId, address, user.address)
+        onSaved('Propriétaire rattaché. Son portefeuille donne accès à l’espace propriétaire.')
+        return
+      }
       if (editing) await api.patch(url, changes)
       else await api.delete(url)
       onSaved(editing ? 'Les informations du véhicule ont été mises à jour.' : 'La fiche a été retirée du catalogue.')
@@ -48,12 +83,21 @@ function VehicleDialog({ action, vehicle, onClose, onSaved }) {
 
   return <dialog ref={ref} className="vm-dialog" aria-labelledby="vm-dialog-title"
     onCancel={event => { event.preventDefault(); if (!submitting.current) onClose() }}>
-    <h2 id="vm-dialog-title">{editing ? 'Modifier la fiche' : 'Supprimer la fiche ?'}</h2>
+    <h2 id="vm-dialog-title">{assigning ? 'Propriétaire du véhicule' : editing ? 'Modifier la fiche' : 'Supprimer la fiche ?'}</h2>
     <p><strong>{vehicle.brand} {vehicle.model}</strong>{vehicle.year != null && ' · ' + vehicle.year}</p>
     <p className="vm-reference">Passeport <code>{vehicle.public_id}</code></p>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
-        {editing ? <>
+        {assigning ? holder === ZeroAddress || updatingContact ? <>{updatingContact ? <p>Portefeuille enregistré <code>{holder}</code></p> : <><label>Portefeuille du propriétaire<input name="owner" required placeholder="0x…" autoComplete="off" />
+          <small>Vérifiez le titre de propriété et l’adresse avec le titulaire.</small></label>
+          <label>Matricule à vérifier<input name="registrationNumber" required maxLength={64}/></label></>}
+          <label>Nom du propriétaire<input name="ownerName" required maxLength={160}/></label>
+          <label>Email du propriétaire<input type="email" name="ownerEmail" maxLength={254}/></label>
+          <label>Téléphone avec indicatif (si aucun email)<input type="tel" name="ownerPhone" maxLength={40}/></label>
+          <label><input type="checkbox" name="verified" required/>J’ai vérifié le titre officiel de propriété.</label></>
+          : holder ? <><p>{pendingOwner ? 'Rattachement à confirmer dans l’espace propriétaire' : 'Propriétaire enregistré sur Ethereum'} <code>{holder}</code></p>
+            <button type="button" className="ad-btn" onClick={()=>setUpdatingContact(true)}>Mettre à jour les coordonnées</button></>
+          : !error && <p role="status">Lecture du propriétaire sur Ethereum…</p> : editing ? <>
           <label>Marque<input name="brand" defaultValue={vehicle.brand} required maxLength={160} /></label>
           <label>Modèle<input name="model" defaultValue={vehicle.model} required maxLength={160} /></label>
           <label>Année de fabrication<input name="year" type="number" defaultValue={vehicle.year ?? ''} required={vehicle.year != null}
@@ -62,9 +106,9 @@ function VehicleDialog({ action, vehicle, onClose, onSaved }) {
         {error && <p className="ad-error" role="alert"><CircleAlert size={16} />{error}</p>}
         <div className="vm-actions">
           <button type="button" className="ad-btn" onClick={onClose}>Annuler</button>
-          <button type="submit" className={'ad-btn ' + (editing ? 'ad-primary' : 'vm-delete')}>
-            {busy ? 'En cours…' : editing ? 'Enregistrer' : 'Confirmer la suppression'}
-          </button>
+          {(!assigning || holder === ZeroAddress || updatingContact) && <button type="submit" className={'ad-btn ' + (editing || assigning ? 'ad-primary' : 'vm-delete')}>
+            {busy ? 'En cours…' : updatingContact ? 'Enregistrer les coordonnées' : assigning ? 'Confirmer avec MetaMask' : editing ? 'Enregistrer' : 'Confirmer la suppression'}
+          </button>}
         </div>
       </fieldset>
     </form>
@@ -75,17 +119,21 @@ function VehicleTable({ vehicles, onAction }) {
   return <div className="ad-table-scroll" tabIndex={0} role="region" aria-label="Résultats de la liste des véhicules">
     <table className="vm-table" aria-label="Véhicules enregistrés">
       <thead><tr><th scope="col">Véhicule</th><th scope="col">Année</th><th scope="col">Identifiant du véhicule</th>
-        <th scope="col">Statut de la fiche</th><th scope="col">Passeport</th><th scope="col">Actions</th></tr></thead>
+        <th>Matricule</th><th>Propriété</th><th>Propriétaire actuel</th><th>Portefeuille</th><th>Kilométrage confirmé</th><th>Interventions</th><th scope="col">Statut de la fiche</th><th scope="col">Passeport</th><th scope="col">Actions</th></tr></thead>
       <tbody>{vehicles.map(vehicle => <tr key={vehicle.public_id}>
         <td><strong>{vehicle.brand} {vehicle.model}</strong></td>
         <td>{vehicle.year ?? 'Non renseignée'}</td>
         <td><code>{vehicle.vehicleId}</code></td>
+        <td>{vehicle.registrationNumber || 'Indisponible'}</td><td>{vehicle.ownershipStatus==='OWNER_PENDING'?'En attente d’acceptation':vehicle.ownershipStatus==='OWNER_CONFIRMED'?'Confirmée':'Non vérifiée'}</td>
+        <td>{vehicle.ownerName || '—'}</td><td><code>{vehicle.ownerWallet || (vehicle.pendingOwner ? 'Proposé · ' + vehicle.pendingOwner : '—')}</code></td>
+        <td>{vehicle.lastMileage == null ? '—' : vehicle.lastMileage+' km'}</td><td>{vehicle.recordCount ?? '—'}</td>
         <td><span className={'vm-status ' + (vehicle.status === 'confirmed' ? 'vm-confirmed' : '')}>
           {vehicle.status === 'confirmed' ? 'Confirmée' : 'Historique sans matricule'}
         </span></td>
         <td><Link className="ad-btn" to={'/vehicle/' + vehicle.public_id}
           aria-label={'Ouvrir le passeport de ' + vehicle.brand + ' ' + vehicle.model}>Ouvrir <ArrowUpRight size={15} aria-hidden="true" /></Link></td>
         <td><div className="vm-actions">
+          {vehicle.status === 'confirmed' && <button type="button" className="ad-btn" onClick={() => onAction('owner', vehicle)}>Propriétaire</button>}
           <button type="button" className="ad-btn" onClick={() => onAction('edit', vehicle)}><Pencil size={14} />Modifier</button>
           <button type="button" className="ad-btn vm-remove" onClick={() => onAction('delete', vehicle)}><Trash2 size={14} />Supprimer</button>
         </div></td>
@@ -94,8 +142,9 @@ function VehicleTable({ vehicles, onAction }) {
   </div>
 }
 
-export default function VehicleManagementPage() {
+export default function VehicleManagementPage({ embedded = false }) {
   const [input, setInput] = useState('')
+  const [ownership,setOwnership] = useState('')
   const [request, setRequest] = useState({ q: '', page: 1 })
   const [response, setResponse] = useState(null)
   const [selection, setSelection] = useState(null)
@@ -118,10 +167,11 @@ export default function VehicleManagementPage() {
 
   function search(event) {
     event.preventDefault()
-    setRequest({ q: input.trim(), page: 1 })
+    setRequest({ q: input.trim(), ownership:ownership || undefined, page: 1 })
   }
 
   function reset() {
+    setOwnership('')
     setInput('')
     setRequest({ q: '', page: 1 })
   }
@@ -138,9 +188,9 @@ export default function VehicleManagementPage() {
   }
 
   return <>
-    <header className="ad-page-title"><h1>Gestion des véhicules</h1>
+    {!embedded && <header className="ad-page-title"><h1>Gestion des véhicules</h1>
       <Link className="ad-btn ad-primary" to="/admin/vehicles/new"><Plus size={17} />Enregistrer un véhicule</Link>
-    </header>
+    </header>}
     {notice && <p className="ad-success vm-notice" role="status">{notice}</p>}
     <section className="ad-panel" aria-labelledby="vm-directory">
       <div className="ad-panel-head"><h2 id="vm-directory">Véhicules enregistrés</h2>
@@ -154,8 +204,9 @@ export default function VehicleManagementPage() {
           <input id="vm-query" type="search" placeholder="Matricule, identifiant 0x… ou adresse de garage"
             value={input} onChange={event => setInput(event.target.value)} aria-describedby="vm-hint"
             autoComplete="off" spellCheck={false} />
+          <label>Propriété<select value={ownership} onChange={e=>setOwnership(e.target.value)}><option value="">Tous les statuts</option><option value="OWNER_PENDING">En attente d’acceptation</option><option value="OWNER_CONFIRMED">Confirmée</option><option value="UNVERIFIED">Non vérifiée</option></select></label>
           <button className="ad-btn ad-primary" type="submit"><Search size={16} />Rechercher</button>
-          {(input || request.q) && <button className="ad-btn" type="button" onClick={reset}>Effacer</button>}
+          {(input || request.q || ownership || request.ownership) && <button className="ad-btn" type="button" onClick={reset}>Effacer</button>}
         </div>
         <p id="vm-hint">Saisissez une matricule complète, l’identifiant complet du véhicule ou l’adresse d’un garage intervenant.</p>
       </form>
@@ -174,7 +225,7 @@ export default function VehicleManagementPage() {
           </nav>}
         </div>
       </> : <p className="ad-empty" role="status"><CarFront size={25} aria-hidden="true" />
-        {request.q ? 'Aucun véhicule trouvé pour cette recherche.' : 'Aucun véhicule enregistré.'}
+        {request.q || request.ownership ? 'Aucun véhicule trouvé pour cette recherche.' : 'Aucun véhicule enregistré.'}
       </p>)}
     </section>
     {selection && <VehicleDialog {...selection} onClose={() => setSelection(null)} onSaved={saved} />}

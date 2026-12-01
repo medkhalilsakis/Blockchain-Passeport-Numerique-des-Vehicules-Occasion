@@ -13,11 +13,11 @@ test('normalisation commune des matricules', () => {
 });
 
 test('réservation, preuve réelle, reprise et intégrité de la correspondance', async t => {
-  const { app, admin, garage, registry, db } = await startPlateNetwork(t);
+  const { app, admin, garage, owner, registry, db } = await startPlateNetwork(t);
   const api = request(app);
   const root = '/api/v1/vehicles';
   const path = root + '/reservations';
-  const input = { registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: 2021 };
+  const input = { owner:{wallet:owner.address,name:'Titulaire test',email:'titulaire@example.invalid',phone:'12345678',verified:true}, registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: 2021 };
   const { body: challenge } = await api.post('/api/v1/auth/nonce').send({ address: admin.address }).expect(200);
   const signature = await admin.signMessage(challenge.message);
   const { body: session } = await api.post('/api/v1/auth/verify').send({ address: admin.address, signature }).expect(200);
@@ -27,10 +27,20 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const lookup = plate => api.get(root + '/lookup').query({ registrationNumber: plate });
   const confirm = (reservation, hash) => api.post(path + '/' + reservation.reservationId + '/confirm').set('Authorization', auth).send({ transactionHash: hash });
   await api.post(path).send(input).expect(401);
+  await reserve({...input,owner:{...input.owner,verified:false}}).expect(400);
   const { body: pending } = await reserve(input, key).expect(201);
   assert.deepEqual((await reserve(input, key)).body, pending);
   assert.equal(pending.status, 'pending');
+  const person=db.prepare('SELECT * FROM OWNERS WHERE wallet_address=?').get(owner.address);
+  const {unseal}=await import('../services/ownerIdentity.js');
+  assert.equal(person.verification_status,'verified');
+  assert.notEqual(person.email_encrypted,input.owner.email);
+  assert.notEqual(person.phone_encrypted,input.owner.phone);
+  assert.equal(unseal(person.email_encrypted,owner.address+':email'),input.owner.email);
+  assert.equal(unseal(person.phone_encrypted,owner.address+':phone'),input.owner.phone);
   await reserve({ ...input, registrationNumber: '230-tun 2384' }).expect(409);
+  assert.deepEqual((await reserve({ ...input, resumeMatching: true }).expect(201)).body, pending);
+  await reserve({ ...input, owner: { ...input.owner, wallet: garage.address }, resumeMatching: true }).expect(409);
   await lookup(input.registrationNumber).expect(404);
   const row = db.prepare('SELECT * FROM VEHICLES WHERE vehicle_id=?').get(pending.vehicleId);
   assert.ok(!JSON.stringify(row).includes(input.registrationNumber));
@@ -41,7 +51,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const otherTx = await registry.authorizeGarage(garage.address);
   await otherTx.wait();
   await confirm(pending, otherTx.hash).expect(422);
-  const receipt = await (await registry.registerVehicle(pending.vehicleId, pending.plateCommitment)).wait();
+  const receipt = await (await registry.registerVehicle(pending.vehicleId, pending.plateCommitment, owner.address)).wait();
   assert.equal((await registry.getVehicleInfo(pending.vehicleId)).plateCommitment, pending.plateCommitment);
   const { body: saved } = await confirm(pending, receipt.hash).expect(200);
   assert.equal(saved.public_id, row.public_id);
@@ -50,6 +60,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   assert.deepEqual(Object.keys(found).sort(), ['public_id','brand','model','year','status'].sort());
   assert.equal(found.public_id, saved.public_id);
   const { body: passport } = await api.get(root + '/public/' + found.public_id).expect(200);
+  for(const value of [input.owner.wallet,input.owner.email,input.owner.name,input.owner.phone]) assert.ok(!JSON.stringify(passport).includes(value));
   assert.equal(passport.vehicleId, pending.vehicleId);
   assert.equal(passport.contractAddress, registry.target);
   await lookup('INCONNU').expect(404);
@@ -60,7 +71,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   db.prepare('UPDATE VEHICLES SET registration_lookup_hash=? WHERE vehicle_id=?').run(lookupHash('AB123CD'),pending.vehicleId);
   await lookup('AB123CD').expect(409);
   const wrong = (await reserve({ ...input, registrationNumber: 'AB-124-CD' }).expect(201)).body;
-  const wrongTx = await registry.registerVehicle(wrong.vehicleId, keccak256(ZeroHash));
+  const wrongTx = await registry.registerVehicle(wrong.vehicleId, keccak256(ZeroHash), owner.address);
   await wrongTx.wait();
   await confirm(wrong, wrongTx.hash).expect(422);
   db.prepare("UPDATE VEHICLES SET status='confirmed' WHERE vehicle_id=?").run(wrong.vehicleId);
@@ -68,7 +79,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const { body: expired } = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
   db.prepare('UPDATE VEHICLES SET expires_at=unixepoch()-100 WHERE vehicle_id=?').run(expired.vehicleId);
   await confirm(expired, ZeroHash).expect(410);
-  const late = await registry.registerVehicle(expired.vehicleId, expired.plateCommitment);
+  const late = await registry.registerVehicle(expired.vehicleId, expired.plateCommitment, owner.address);
   await late.wait();
   await confirm(expired, late.hash).expect(410);
   const renewed = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
@@ -76,7 +87,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   assert.notEqual(renewed.body.reservationId, expired.reservationId);
   await confirm(renewed.body, late.hash).expect(200);
   const orphan = (await reserve({ ...input, registrationNumber: 'INDEX-123' }).expect(201)).body;
-  await (await registry.registerVehicle(orphan.vehicleId, orphan.plateCommitment)).wait();
+  await (await registry.registerVehicle(orphan.vehicleId, orphan.plateCommitment, owner.address)).wait();
   const { startBlockchainListener, stopBlockchainListener } = await import('../services/blockchainListener.js');
   await startBlockchainListener();
   try {

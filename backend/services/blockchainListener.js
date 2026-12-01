@@ -1,3 +1,5 @@
+import { resumeRelays } from './relayerService.js';
+import { notifyOwner, deliverNotifications } from './notificationService.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chainId, registryAddress } from '../config/ethereum.js';
 import { confirmReservation } from './vehicleReservation.js';
@@ -46,12 +48,38 @@ function makeBatchWriter(db) {
       const { name, args, blockNumber, blockHash, transactionHash, logIndex } = event;
       const saved = journal.run(transactionHash, logIndex, chainId, registryAddress, blockNumber,
         blockHash, name, JSON.stringify(args));
+      db.prepare('INSERT INTO AUDIT_LOGS(registry,tx,log_index,action,block_number) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING')
+        .run(registryAddress,transactionHash,logIndex,name,blockNumber);
       if (!saved.changes) continue;
 
       switch (name) {
         case 'VehicleRegistered':
           vehicleIdentity.run(args.vehicleId);
           break;
+        case 'OwnershipProposed':
+        case 'OwnershipAssigned':
+        case 'OwnershipAccepted': {
+          vehicleIdentity.run(args.vehicleId);
+          if (name === 'OwnershipProposed') {
+            db.prepare("UPDATE VEHICLES SET owner_acceptance_status='pending' WHERE vehicle_id=? AND owner_wallet IS NULL").run(args.vehicleId);
+            notifyOwner(db,event,args.proposedOwner,null);
+          } else {
+            db.prepare("UPDATE VEHICLES SET owner_wallet=?,owner_acceptance_status='owned' WHERE vehicle_id=? AND (registry_address=? OR proposed_wallet=?)")
+              .run(args.owner,args.vehicleId,registryAddress,args.owner);
+          }
+          break;
+        }
+        case 'MaintenanceApproved':
+        case 'MaintenanceRejected':
+        case 'MaintenanceExpired': {
+          const status = {MaintenanceApproved:'APPROVED',MaintenanceRejected:'REJECTED',MaintenanceExpired:'EXPIRED'}[name];
+          const row = db.prepare(`UPDATE MAINTENANCE_RECORDS SET status=?,owner_decision_timestamp=?,decision_hash=?,
+            decision_wallet=?,reason_hash=? WHERE registry=? AND vehicle_id=? AND record_index=? RETURNING id,review_owner`)
+            .get(status,Number(args.timestamp),transactionHash,args.owner??args.caller,args.reasonHash??null,registryAddress,args.vehicleId,Number(args.recordIndex));
+          if (!row) throw new Error('Déclaration source manquante. Vérifiez START_BLOCK.');
+          notifyOwner(db,event,row.review_owner,row.id);
+          break;
+        }
         case 'GarageAuthorized':
         case 'GarageRevoked': {
           const status = name === 'GarageAuthorized' ? 'authorized' : 'revoked';
@@ -59,6 +87,7 @@ function makeBatchWriter(db) {
           updateGarage.run(status, blockNumber, args.garage, blockNumber);
           break;
         }
+        case 'MaintenanceSubmitted':
         case 'MaintenanceAdded': {
           vehicleIdentity.run(args.vehicleId);
           garageIdentity.run(args.garage);
@@ -68,6 +97,12 @@ function makeBatchWriter(db) {
           const storedMileage = mileage <= 0x7fffffffffffffffn ? mileage : `0x${mileage.toString(16)}`;
           maintenance.run(args.vehicleId, storedMileage, args.garage, Number(args.maintenanceType),
             args.detailsHash, transactionHash, logIndex, BigInt(args.timestamp), document?.id ?? null, document?.description ?? null);
+          if (name === 'MaintenanceSubmitted') {
+            const row = db.prepare(`UPDATE MAINTENANCE_RECORDS SET registry=?,record_index=?,status='PENDING',review_owner=?,baseline=?
+              WHERE transaction_hash=? AND log_index=? RETURNING id`).get(registryAddress,Number(args.recordIndex),args.owner,
+                String(args.lastMileage),transactionHash,logIndex);
+            notifyOwner(db,event,args.owner,row.id);
+          }
           if (document) confirm.run(document.id);
           break;
         }
@@ -102,7 +137,7 @@ async function follow(nextBlock, signal, ready) {
         }
         nextBlock = end + 1;
       }
-      if (!signal.aborted) ready(true);
+      if (!signal.aborted) { ready(true); await deliverNotifications(); await resumeRelays(); }
       retryMs = 1000;
     } catch (error) {
       if (signal.aborted) return;
@@ -142,5 +177,14 @@ export async function stopBlockchainListener() {
   if (current) {
     current.controller.abort();
     await current.done;
+  }
+}
+
+export async function syncFinalizedEvents() {
+  const head = await getFinalizedBlockNumber();
+  const write = makeBatchWriter(getDatabase());
+  for (let start=Number(process.env.START_BLOCK || 0); start<=head; start+=batchSize) {
+    const events = await getContractEvents('*',start,Math.min(head,start+batchSize-1));
+    write(events.sort((a,b)=>a.blockNumber-b.blockNumber || a.logIndex-b.logIndex));
   }
 }

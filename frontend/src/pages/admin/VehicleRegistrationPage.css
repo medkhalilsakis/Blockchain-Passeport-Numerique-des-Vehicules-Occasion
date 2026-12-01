@@ -15,13 +15,23 @@
 .vr-panel [aria-invalid="true"] { border-color: #ae5445; }
 .vr-panel label small, .vr-submit small { font-size: .8rem; font-weight: 400; line-height: 1.5; color: var(--quiet); }
 .vr-panel label .vr-field-error { color: #9a402e; }
-.vr-notes { grid-column: 1 / -1; }
+.vr-notes, .vr-owner-wallet, .vr-owner-contact, .vr-owner-status, .vr-proof { grid-column: 1 / -1; }
+.vr-owner-contact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 9px; background: #f6faf8; }
+.vr-owner-status { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin: 0; color: #245849; font-size: .86rem; font-weight: 650; }
+.vr-owner-failure { color: #893b2d; }
+.vr-owner-contact input[readonly] { background: #edf3ef; color: #345248; }
+.vr-panel label.vr-proof { display: flex; align-items: flex-start; gap: .55rem; }
+.vr-panel .vr-proof input { flex: 0 0 auto; width: auto; margin: .25rem 0 0; accent-color: #167a6a; }
 .vr-submit { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem 1rem; border-top: 1px solid var(--line); background: #f9fbfb; }
 .vr-submit .ad-btn { gap: .55rem; min-height: 43px; }
 .vr-submit small { display: flex; align-items: center; gap: .35rem; }
 .vr-submit small svg { color: #218273; }
 .vr-panel .vr-notice { display: flex; align-items: flex-start; gap: .6rem; margin: 0 clamp(1rem, 2vw, 1.65rem) 1rem; padding: .8rem; border-radius: 7px; background: #edf5f7; color: #294959; font-size: .88rem; overflow-wrap: anywhere; }
 .vr-notice svg { margin-top: .13rem; }
+.vr-terminal { margin: 0 clamp(1rem, 2vw, 1.65rem) 1rem; padding: 1rem; background: #edf5f7; border-radius: 7px; }
+.vr-terminal p { margin: .6rem 0; }
+.vr-terminal code { overflow-wrap: anywhere; }
+.vr-command { display: block; padding: .7rem; border-radius: 5px; background: #fff; user-select: all; }
 .vr-panel .vr-error { background: #fff1ec; color: #893b2d; }
 .vr-panel .vr-success { background: #e6f5ec; color: #17624b; }
 .vr-receipt { background: #122432; color: #f0f6f6; }
@@ -40,6 +50,6 @@
 }
 @media (max-width: 520px) {
   .vr-heading { margin: .8rem 0 1.2rem; }
-  .vr-panel fieldset { grid-template-columns: 1fr; }
+  .vr-panel fieldset, .vr-owner-contact { grid-template-columns: 1fr; }
   .vr-submit .ad-btn { width: 100%; }
 }

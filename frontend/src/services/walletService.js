@@ -1,8 +1,54 @@
-import { BrowserProvider, getAddress, isHexString } from 'ethers'
+import { BrowserProvider, getAddress, isHexString, toQuantity, ZeroHash } from 'ethers'
 
-export const HARDHAT_CHAIN_ID = 31337
+export const HARDHAT_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || 31337)
 const chainHex = `0x${HARDHAT_CHAIN_ID.toString(16)}`
 let announcedWallet
+
+export function hardhatRpcUrl() {
+  const url = import.meta.env.VITE_RPC_URL
+  if (!url) throw new Error('VITE_RPC_URL doit désigner le nœud Ethereum local.')
+  return url
+}
+
+export class WalletBlockError extends Error {
+  constructor(blockNumber, expectedHash, observedHash) {
+    super(`MetaMask ne confirme pas le bloc ${blockNumber} du registre sur ${hardhatRpcUrl()}. Vérifiez l’URL RPC active dans MetaMask.`)
+    this.blockNumber = blockNumber
+    this.expectedHash = expectedHash
+    this.observedHash = observedHash
+  }
+}
+
+export async function assertWalletBlock(provider, blockNumber, expectedHash, registry) {
+  const height = toQuantity(blockNumber)
+  let observedHash
+  try {
+    const block = await provider.send('eth_getBlockByNumber', [height, false])
+    if (isHexString(block?.hash, 32)) observedHash = block.hash
+    if (block?.number === height && observedHash === expectedHash) return
+  } catch { /* Essayer la référence par hash si le portefeuille ne peut pas lire cette hauteur. */ }
+  // Le parent du bloc en préparation confirme le sommet actif, même si MetaMask a gardé « latest » en cache.
+  try {
+    const pending = await provider.send('eth_getBlockByNumber', ['pending', false])
+    if (pending?.parentHash === expectedHash) return
+  } catch { /* Certains RPC filtrent le bloc en préparation. */ }
+  // Certains portefeuilles gardent un bloc en cache par hauteur après un redémarrage local.
+  // Interroger aussi le bloc par hash et exiger son état canonique (EIP-1898).
+  try {
+    const [exact, code] = await Promise.all([
+      provider.send('eth_getBlockByHash', [expectedHash, false]),
+      provider.send('eth_getCode', [registry, { blockHash: expectedHash, requireCanonical: true }]),
+    ])
+    if (exact?.hash === expectedHash && BigInt(exact.number) === BigInt(blockNumber) && isHexString(code) && code.length > 2) {
+      // Un intermédiaire qui ignore le paramètre de bloc retournerait aussi le code pour un hash inconnu.
+      try { await provider.send('eth_getCode', [registry, { blockHash: ZeroHash, requireCanonical: true }]) }
+      catch (error) {
+        if (/invalid block tag|invalid block hash|unknown block|block.*not found|header not found/i.test(rpcMessages(error))) return
+      }
+    }
+  } catch { /* Un RPC incompatible ou un bloc inconnu ne fournit pas la preuve attendue. */ }
+  throw new WalletBlockError(blockNumber, expectedHash, observedHash)
+}
 
 function onAnnouncement({ detail }) {
   if (detail?.info?.rdns === 'io.metamask' && detail.provider?.request) {
@@ -30,8 +76,7 @@ function requireWallet() {
   return wallet
 }
 
-function highNonceMessage(error) {
-  // ethers et MetaMask peuvent chacun envelopper la réponse JSON-RPC du nœud.
+function rpcMessages(error) {
   const errors = new Set([error])
   const messages = []
   for (const entry of errors) {
@@ -44,7 +89,11 @@ function highNonceMessage(error) {
       }
     }
   }
-  const text = messages.join('\n')
+  return messages.join('\n')
+}
+
+function highNonceMessage(error) {
+  const text = rpcMessages(error)
   const counts = /expected nonce to be\s+(0x[\da-f]+|\d+)\s+but got\s+(0x[\da-f]+|\d+)\b/i.exec(text)
   const hasCounts = counts && BigInt(counts[2]) > BigInt(counts[1])
   if (!hasCounts && !/\bnonce too high\b/i.test(text)) return null
@@ -75,6 +124,15 @@ export function walletError(error) {
       'Invalid mileage': 'Le kilométrage doit être un entier positif.',
       'Mileage cannot decrease': 'Le kilométrage est inférieur au dernier relevé du véhicule.',
       'Invalid document hash': 'L’empreinte du justificatif est invalide.',
+      'Review period active': 'Le délai de sept jours est encore en cours.',
+      'Open maintenance': 'Une déclaration attend déjà une décision sur ce véhicule.',
+      'Only proposed owner': 'Seul le portefeuille désigné peut accepter le rattachement.',
+      'Review period ended': 'Le délai de décision est terminé. Faites constater l’expiration.',
+      'Only vehicle owner': 'Seul le propriétaire accepté peut prendre cette décision.',
+      'Owner approval required': 'Un accord valide du propriétaire est requis pour ces données.',
+      'Invalid owner assignment': 'Ce véhicule a déjà un propriétaire ou l’adresse est invalide.',
+      'Decision closed': 'Cette demande est déjà refusée ou utilisée.',
+      'Invalid reviewing parties': 'Le garage doit être agréé et distinct du propriétaire.',
     }
     message = Object.hasOwn(reasons, error.reason) ? reasons[error.reason]
       : error.reason ? `Contrat : ${error.reason}` : 'Le contrat a refusé cette opération.'
@@ -115,6 +173,16 @@ export async function getWalletChainId() {
   return Number(BigInt(await walletRequest('eth_chainId')))
 }
 
+export async function configureHardhatNetwork() {
+  await walletRequest('wallet_addEthereumChain', [{
+    chainId: chainHex, chainName: HARDHAT_CHAIN_ID === 31338 ? 'AutoTrust Local' : 'Hardhat Local', rpcUrls: [hardhatRpcUrl()],
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  }])
+  if (await getWalletChainId() !== HARDHAT_CHAIN_ID) {
+    await walletRequest('wallet_switchEthereumChain', [{ chainId: chainHex }])
+  }
+}
+
 export async function ensureHardhatNetwork() {
   if (await getWalletChainId() === HARDHAT_CHAIN_ID) return
   const switchParams = [{ chainId: chainHex }]
@@ -122,13 +190,9 @@ export async function ensureHardhatNetwork() {
     await requireWallet().request({ method: 'wallet_switchEthereumChain', params: switchParams })
   } catch (error) {
     if (error.code !== 4902 && error.data?.originalError?.code !== 4902) throw walletError(error)
-    await walletRequest('wallet_addEthereumChain', [{
-      chainId: chainHex, chainName: 'Hardhat Local', rpcUrls: ['http://127.0.0.1:8545'],
-      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    }])
-    if (await getWalletChainId() !== HARDHAT_CHAIN_ID) await walletRequest('wallet_switchEthereumChain', switchParams)
+    await configureHardhatNetwork()
   }
-  if (await getWalletChainId() !== HARDHAT_CHAIN_ID) throw new Error('Sélectionnez Hardhat Local (31337) dans MetaMask.')
+  if (await getWalletChainId() !== HARDHAT_CHAIN_ID) throw new Error(`Sélectionnez Hardhat Local (${HARDHAT_CHAIN_ID}) dans MetaMask.`)
 }
 
 export async function connectWallet() {
@@ -136,7 +200,7 @@ export async function connectWallet() {
   try {
     await ensureHardhatNetwork()
   } catch (error) {
-    throw new Error(`Hardhat Local (31337) est requis. ${walletError(error).message}`, { cause: error })
+    throw new Error(`Hardhat Local (${HARDHAT_CHAIN_ID}) est requis. ${walletError(error).message}`, { cause: error })
   }
   const wallet = requireWallet()
   const address = await getWalletAddress(wallet)

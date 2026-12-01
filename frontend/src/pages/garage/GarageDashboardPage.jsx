@@ -1,3 +1,4 @@
+import { statusLabels as decisions } from '../../utils/maintenanceStatus.js'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
@@ -38,7 +39,7 @@ function RecentHistory({ records, busy }) {
   </div>
   return <>
     <table className="gd-table" aria-label="Interventions récentes du garage">
-      <thead><tr><th>Identifiant véhicule</th><th>Kilométrage</th><th>Entretien</th><th>Date</th><th>Transaction</th><th>Action</th></tr></thead>
+      <thead><tr><th>Identifiant véhicule</th><th>Kilométrage</th><th>Entretien</th><th>Décision</th><th>Date</th><th>Transaction</th><th>Action</th></tr></thead>
       <tbody>{records.slice(0, limit).map(row => {
         const vehiclePath = '/garage/vehicules/' + (row.public_id ?? row.vehicleId)
         const historyPath = vehiclePath + '#' + eventId(row)
@@ -50,7 +51,7 @@ function RecentHistory({ records, busy }) {
             {row.public_id?.slice(0, 8) ?? 'Véhicule historique'}</Link></td>
           <td data-label="Kilométrage">{row.mileage.toLocaleString('fr-FR')} km</td>
           <td data-label="Entretien">{maintenanceTypes[row.maintenanceType] ?? `Type ${row.maintenanceType}`}</td>
-          <td data-label="Date"><time dateTime={new Date(row.blockTimestamp * 1000).toISOString()}>{maintenanceDate.format(row.blockTimestamp * 1000)}</time></td>
+          <td data-label="Décision">{decisions[row.status]}</td><td data-label="Date"><time dateTime={new Date(row.blockTimestamp * 1000).toISOString()}>{maintenanceDate.format(row.blockTimestamp * 1000)}</time></td>
           <td data-label="Transaction"><code title={row.transactionHash}>{row.transactionHash.slice(0, 8)}…{row.transactionHash.slice(-6)}</code></td>
           <td data-label="Action"><Link className="gd-vehicle-link" to={vehiclePath}>Consulter le véhicule <ArrowUpRight size={14} aria-hidden="true" /></Link></td>
         </tr>
@@ -58,6 +59,12 @@ function RecentHistory({ records, busy }) {
     </table>
     {limit < records.length && <div className="gd-more"><button type="button" className="gd-button" onClick={() => setLimit(value => value + 6)}>Afficher les interventions suivantes</button></div>}
   </>
+}
+
+export function GarageMaintenanceHistoryPage({ records, busy, authorization, error, refresh }) {
+  return <section className="gd-panel"><header className="gd-panel-head"><h1>Historique des interventions</h1>
+    <GarageRefresh busy={busy} refresh={refresh} /></header>
+    <GarageFeedback authorization={authorization} error={error} /><RecentHistory records={records} busy={busy} /></section>
 }
 
 export default function GarageDashboardPage({ address, authorization, records, busy, error, refresh }) {
@@ -77,7 +84,8 @@ export default function GarageDashboardPage({ address, authorization, records, b
       <dl className="gd-metrics" aria-busy={busy}>
         <Metric icon={Wrench} label="Interventions enregistrées" tone="mint" value={records ? records.length.toLocaleString('fr-FR') : '—'} />
         <Metric icon={CarFront} label="Véhicules traités" tone="blue" value={records ? new Set(records.map(row => row.vehicleId)).size.toLocaleString('fr-FR') : '—'} />
-        <Metric icon={Gauge} label="Dernier kilométrage enregistré" tone="ochre" value={latest ? <>{latest.mileage.toLocaleString('fr-FR')} <small>km</small></> : '—'} />
+        <Metric icon={Gauge} label="Dernier kilométrage déclaré" tone="ochre" value={latest ? <>{latest.mileage.toLocaleString('fr-FR')} <small>km</small></> : '—'} />
+        {['PENDING','APPROVED','REJECTED','EXPIRED'].map(status=><Metric key={status} icon={ClipboardList} label={decisions[status]} tone="blue" value={records ? records.filter(r=>r.status===status).length : '—'} />)}
       </dl>
     </section>
     <section className="gd-panel" aria-labelledby="gd-history">

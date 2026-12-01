@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import {
   ArrowLeft, ArrowRight, CircleAlert, Hexagon, LoaderCircle, ShieldCheck, Wallet,
 } from 'lucide-react'
@@ -7,16 +7,23 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { HARDHAT_CHAIN_ID } from '../../services/walletService.js'
 import './LoginPage.css'
 
-const destinations = { ADMIN: '/admin', GARAGE: '/garage', USER: '/search' }
+const destinations = { ADMIN: '/admin', GARAGE: '/garage', OWNER: '/owner' }
+const roleNames = { ADMIN: 'Administrateur', GARAGE: 'Garage agréé', OWNER: 'Propriétaire' }
 
 export default function LoginPage() {
   const { user, busy, error, signIn, signOut } = useAuth()
+  const { state } = useLocation()
   const [requestedLogin, setRequestedLogin] = useState(false)
+  const requestedWorkspace = destinations[state?.requiredRole]
+  const hasRequestedPath = requestedWorkspace && user?.roles.includes(state.requiredRole) && (
+    state.pathname === requestedWorkspace || state.pathname?.startsWith(requestedWorkspace + '/')
+  )
+  const destination = hasRequestedPath ? state.pathname : destinations[user?.role]
   function connect() {
     setRequestedLogin(true)
     void signIn()
   }
-  if (user && requestedLogin) return <Navigate to={destinations[user.role]} replace />
+  if (user && requestedLogin) return <Navigate to={destination} replace />
 
   return (
     <div className="wallet-login">
@@ -35,15 +42,15 @@ export default function LoginPage() {
           </div>
           <h1 id="login-title">Connexion <em>sécurisée</em></h1>
           <p className="wallet-login-intro">
-            {user ? <>Portefeuille connecté <code>{user.address}</code> · {user.role}</>
-              : 'Connectez votre portefeuille Ethereum et signez le message dans MetaMask pour accéder à votre espace AutoTrust.'}
+            {user ? <>Portefeuille connecté <code>{user.address}</code> · {roleNames[user.role]}</>
+              : 'Connectez votre portefeuille MetaMask pour accéder à votre espace AutoTrust.'}
           </p>
           <dl className="wallet-login-network">
             <dt><Hexagon size={16} aria-hidden="true" /> Réseau requis</dt>
             <dd>Hardhat Local <span>· {HARDHAT_CHAIN_ID}</span></dd>
           </dl>
           {user ? <>
-            <Link className="wallet-login-connect" to={destinations[user.role]}>Accéder à mon espace</Link>
+            <Link className="wallet-login-connect" to={destination}>Accéder à mon espace</Link>
             <button className="wallet-login-signout" type="button" onClick={signOut}>Se déconnecter</button>
           </> : <button className="wallet-login-connect" type="button" onClick={connect} disabled={busy}>
             {busy ? <LoaderCircle className="wallet-login-spinner" size={19} aria-hidden="true" /> : <Wallet size={19} aria-hidden="true" />}

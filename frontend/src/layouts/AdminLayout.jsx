@@ -12,7 +12,7 @@ const navigation = [
 ]
 
 export default function AdminLayout() {
-  const { signOut } = useAuth()
+  const { user, signOut } = useAuth()
   const [open, setOpen] = useState(false)
   return (
     <div className="at-admin">
@@ -32,6 +32,9 @@ export default function AdminLayout() {
                 <Icon size={19} aria-hidden="true" />{label}
               </NavLink>
             ))}
+            {user.roles.includes('OWNER') && <NavLink to="/owner" onClick={() => setOpen(false)}>
+              <CarFront size={19} aria-hidden="true" />Espace propriétaire
+            </NavLink>}
           </nav>
           <button className="ad-logout" type="button" onClick={signOut}><LogOut size={18} />Déconnexion</button>
         </div>

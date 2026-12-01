@@ -7,7 +7,7 @@ import {
 } from '../services/walletService.js'
 
 const AuthContext = createContext(null)
-const roles = ['ADMIN', 'GARAGE', 'USER']
+const roles = ['ADMIN', 'GARAGE', 'OWNER']
 
 async function readProfile(signedAddress) {
   const token = getToken()
@@ -15,7 +15,7 @@ async function readProfile(signedAddress) {
   const [address, chainId] = await Promise.all([getWalletAddress(), getWalletChainId()])
   if (!token || token !== getToken()) throw new Error('La session a changé. Reconnectez votre portefeuille.')
   if (chainId !== HARDHAT_CHAIN_ID || user?.chainId !== HARDHAT_CHAIN_ID) {
-    throw new Error('Sélectionnez le réseau Hardhat Local (31337) dans MetaMask.')
+    throw new Error(`Sélectionnez le réseau Hardhat Local (${HARDHAT_CHAIN_ID}) dans MetaMask.`)
   }
   if (!sameWalletAddress(user?.address, address) || (signedAddress && !sameWalletAddress(signedAddress, address))) {
     throw new Error('Le compte MetaMask a changé. Reconnectez votre portefeuille.')
@@ -23,7 +23,7 @@ async function readProfile(signedAddress) {
   const role = typeof user.role === 'string' ? user.role.trim().toUpperCase() : ''
   if (!roles.includes(role)) throw new Error('Le rôle renvoyé par AutoTrust est inconnu.')
   console.info('[auth/profil]', { metaMask: address, apiAddress: user.address, apiRole: user.role, frontendRole: role, chainId })
-  return { address, role, chainId }
+  return { address, role, chainId, roles: (user.roles ?? [role]).filter(r => roles.includes(r)) }
 }
 
 function errorMessage(error) {
@@ -102,7 +102,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, busy, error, signIn, signOut: logout }}>
+    <AuthContext.Provider value={{ user, busy, error, signIn, refreshProfile: async () => setUser(await readProfile(user.address)), signOut: logout }}>
       {children}
     </AuthContext.Provider>
   )

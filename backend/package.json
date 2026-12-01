@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test",
+    "relay:authorize:local": "node scripts/authorizeRelayerLocal.js",
     "dev": "nodemon server.js",
     "start": "node server.js"
   },
@@ -22,6 +23,7 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

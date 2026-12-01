@@ -1,3 +1,5 @@
+import { checkConnection } from '../services/contractService.js';
+import { registrationOwner } from '../services/ownerIdentity.js';
 import { confirmReservation, lookupVehicle, publicVehicle, reserveVehicle } from '../services/vehicleReservation.js';
 import { z } from 'zod';
 import { createVehicle, getGarageMaintenance, getVehicle, getMaintenance } from '../services/vehicleService.js';
@@ -24,17 +26,18 @@ export async function showMaintenance(req, res) {
   res.json(await getMaintenance(vehicleId, req.user?.walletAddress));
 }
 
-export function showGarageMaintenance(req, res) {
+export async function showGarageMaintenance(req, res) {
   const { garageWallet } = garageQuery.parse(req.query);
   const address = req.user.walletAddress;
   if (garageWallet !== address) throw new HttpError(403, 'Accès réservé aux interventions de votre garage.');
-  res.set('Cache-Control', 'no-store').json(getGarageMaintenance(address));
+  res.set('Cache-Control', 'no-store').json(await getGarageMaintenance(address));
 }
 
-export function reserve(req, res) {
+export async function reserve(req, res) {
   const input = registration.omit({ vehicleId: true, transactionHash: true })
-    .extend({ registrationNumber: z.string().max(64) }).parse(req.body);
+    .extend({ registrationNumber: z.string().max(64), owner: registrationOwner, resumeMatching: z.boolean().optional() }).parse(req.body);
   const key = z.uuid().optional().parse(req.get('Idempotency-Key'));
+  if ((await checkConnection()).registryVersion !== 7) throw new HttpError(409,'Activez le registre v7 pour inscrire un véhicule avec rattachement direct du propriétaire.');
   res.status(201).set('Cache-Control', 'no-store').json(reserveVehicle(input, key));
 }
 

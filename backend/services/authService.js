@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { getAddress, isAddress, verifyMessage } from 'ethers';
+import { getWalletPermissions } from './contractService.js';
 import jwt from 'jsonwebtoken';
 import { appOrigin, chainId, jwtSecret } from '../config/env.js';
 import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import { canAccessOwner } from './ownerDashboard.js';
 
 const nonceLifetime = 5 * 60;
 const tokenLifetime = 15 * 60;
@@ -42,7 +44,15 @@ export function issueNonce(inputAddress) {
   return { address, nonce, chainId, expiresAt, message: signingMessage(address, nonce, expiresAt) };
 }
 
-export function verifyWallet(inputAddress, signature) {
+export async function walletProfile(address) {
+  const [permissions, owner] = await Promise.all([getWalletPermissions(address), canAccessOwner(address)]);
+  const roles = address === permissions.admin ? ['ADMIN'] : permissions.authorizedGarage ? ['GARAGE'] : [];
+  if (owner) roles.push('OWNER');
+  if (!roles.length) throw new HttpError(403, 'Ce portefeuille n’est associé à aucun espace AutoTrust.');
+  return { address, role: roles[0], chainId, roles };
+}
+
+export async function verifyWallet(inputAddress, signature) {
   const address = normalizeAddress(inputAddress);
   if (typeof signature !== 'string' || !signature) {
     throw new HttpError(400, 'La signature Ethereum est requise.');
@@ -64,6 +74,7 @@ export function verifyWallet(inputAddress, signature) {
   }
   if (signer !== address) throw new HttpError(401, 'La signature ne correspond pas au portefeuille.');
 
+  await walletProfile(address);
   const token = jwt.sign({}, jwtSecret, {
     algorithm: 'HS256', issuer: appOrigin, subject: address, expiresIn: tokenLifetime,
   });

@@ -1,3 +1,4 @@
+import { statusLabels } from '../../utils/maintenanceStatus.js'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { isError, isHexString, sha256 } from 'ethers'
@@ -91,9 +92,15 @@ function Timeline({ timeline }) {
     {timeline.length ? <ol className="vh-timeline">{timeline.map(row => <li key={row.index}>
       <span className="vh-marker"><Wrench size={14} /></span>
       <p className="vh-date">{date(row.timestamp)}</p>
-      <div className="vh-row-title"><h3>{maintenanceTypes[row.type]}</h3><strong><Gauge size={16} />{km(row.mileage)}</strong></div>
+      <div className="vh-row-title"><h3>{maintenanceTypes[row.type]}</h3><strong><Gauge size={16} />{km(row.mileage)} déclarés</strong></div>
+      <p className="vh-badge">{statusLabels[row.status]}</p>
+      {row.decisionTimestamp>0n && <p>Décision du {date(row.decisionTimestamp)} · <code>{row.decisionBy}</code></p>}
+      {row.status==='REJECTED' && <p>Empreinte du motif · <code>{row.reasonHash}</code></p>}
       {row.description && <p className="vh-description">{row.description}</p>}
-      <dl className="vh-fields"><dt>Garage signataire</dt><dd><code>{row.garage}</code></dd>
+      <dl className="vh-fields"><dt>Garage déclarant</dt><dd>{row.garageName || 'Nom non renseigné'}</dd>
+        <dt>Adresse du garage</dt><dd><code>{row.garage}</code></dd>
+        <dt>Transaction de déclaration</dt><dd><code>{row.transaction ?? 'Indisponible'}</code></dd>
+        {row.decisionTimestamp>0n && <><dt>Transaction de décision</dt><dd><code>{row.decisionTransaction ?? 'Indisponible'}</code></dd></>}
         <dt>Empreinte du justificatif</dt><dd><code>{row.hash}</code></dd></dl>
     </li>)}</ol> : <p>Aucune intervention enregistrée sur Ethereum pour ce véhicule.</p>}
   </section>
@@ -143,7 +150,7 @@ function Report({ publicId, retry }) {
         update(isError(cause, 'CALL_EXCEPTION') && cause.reason === 'Vehicle does not exist' ? { missing: true } : { rpcError: true })
         return
       }
-      try { update({ events: await getPassportEvents(id, chain, signal) }) }
+      try { update({ events: await getPassportEvents(id, chain, signal, meta.sourceRegistry) }) }
       catch { update({ eventError: true }) }
     }
     void read()
@@ -158,7 +165,7 @@ function Report({ publicId, retry }) {
   const registration = events?.find(event => event.name === 'VehicleRegistered')
   const updated = timeline.at(-1)?.timestamp ?? registration?.args.timestamp
   const garages = [...new Set(timeline.map(row => row.garage))]
-  const transactions = [...new Set(timeline.map(row => row.transaction).filter(Boolean))]
+  const transactions = [...new Set(timeline.flatMap(row => [row.transaction,row.decisionTransaction]).filter(Boolean))]
   const problem = !valid ? 'Lien de passeport invalide.'
     : state.apiError ? state.apiError
     : state.missing ? (meta?.status === 'legacy_unmapped'
@@ -178,12 +185,13 @@ function Report({ publicId, retry }) {
         : <>
           <div className="vh-summary">
             <section className="vh-card"><h2><Gauge />Informations du véhicule</h2>
-              <dl className="vh-specs"><div><dt>Marque</dt><dd>{meta?.brand || fieldFallback || 'Non renseignée'}</dd></div>
+              <dl className="vh-specs"><div><dt>Matricule</dt><dd>{meta?.registrationNumber || 'Indisponible'}</dd></div><div><dt>Marque</dt><dd>{meta?.brand || fieldFallback || 'Non renseignée'}</dd></div>
                 <div><dt>Modèle</dt><dd>{meta?.model || fieldFallback || 'Non renseigné'}</dd></div>
                 <div><dt>Année</dt><dd>{meta?.year ?? fieldFallback ?? 'Non renseignée'}</dd></div></dl>
-              <dl className="vh-metrics"><div><dt>Dernier kilométrage enregistré</dt><dd>{chain.count ? km(chain.lastMileage) : 'Aucun relevé'}</dd></div>
+              <dl className="vh-metrics"><div><dt>Dernier kilométrage approuvé par le propriétaire</dt><dd>{timeline.some(r=>r.status==='APPROVED') ? km(chain.lastMileage) : 'Aucun relevé approuvé'}</dd></div>
                 <div><dt>Interventions</dt><dd>{chain.count.toLocaleString('fr-FR')}</dd></div></dl>
-              <p className="vh-note">Le kilométrage correspond au relevé déclaré par le garage lors de l’intervention.</p>
+              {timeline.some(r=>r.status==='HISTORICAL') && <p>Dernier relevé historique · {km(timeline.filter(r=>r.status==='HISTORICAL').at(-1).mileage)}. Attestation du propriétaire inconnue pour ces archives.</p>}
+              <p className="vh-note">Le garage déclare le relevé. La signature du propriétaire constitue une seconde attestation. L’exactitude physique du compteur reste à vérifier.</p>
               {!vehicles && <p role="status">Chargement de la fiche AutoTrust…</p>}
               {vehicles?.unavailable && <p role="status">Fiche indisponible. L’API AutoTrust n’a pas pu fournir les données complémentaires.</p>}
               {vehicles?.missing && <p>La fiche complémentaire de ce véhicule n’est pas renseignée.</p>}
@@ -191,7 +199,7 @@ function Report({ publicId, retry }) {
             <section className="vh-card vh-status"><h2><BadgeCheck />État du passeport</h2>
               <p className="vh-badge"><CheckCircle2 size={16} />Véhicule enregistré</p>
               <p><CheckCircle2 size={16} />Historique blockchain consulté</p>
-              <p><FileCheck2 size={16} />Interventions vérifiées <strong>{timeline.length.toLocaleString('fr-FR')}</strong></p>
+              <p><FileCheck2 size={16} />Interventions approuvées <strong>{timeline.filter(r=>r.status==='APPROVED').length.toLocaleString('fr-FR')}</strong></p>
               <p><CalendarDays size={16} /><span>Dernière mise à jour du passeport<br /><strong>{updated != null ? date(updated) : events || state.eventError ? 'Date indisponible' : 'Lecture du journal…'}</strong></span></p>
               <button type="button" className="vh-button" onClick={retry}><RefreshCw size={15} />Actualiser</button>
             </section>

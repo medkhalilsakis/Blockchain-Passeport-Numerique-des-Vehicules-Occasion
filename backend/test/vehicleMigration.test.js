@@ -11,14 +11,17 @@ test('la migration pr√©serve les anciennes fiches, les interventions et leurs r√
   const filename = join(dir, 'old.sqlite');
   const old = new Database(filename);
   const vehicleId = id('ancien v√©hicule');
+  const garageWallet = '0x' + '1'.repeat(40);
   old.exec(`CREATE TABLE VEHICLES (vehicle_id TEXT PRIMARY KEY COLLATE NOCASE, brand TEXT NOT NULL,
     model TEXT NOT NULL, year INTEGER, transaction_hash TEXT, created_at TEXT);
+    CREATE TABLE REGISTRY_GARAGES (wallet_address TEXT PRIMARY KEY NOT NULL COLLATE NOCASE, status TEXT, status_block INTEGER);
     CREATE TABLE MAINTENANCE_RECORDS (id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id TEXT REFERENCES VEHICLES(vehicle_id),
     mileage INTEGER, garage_wallet TEXT, maintenance_type INTEGER, details_hash TEXT, transaction_hash TEXT, log_index INTEGER,
     block_timestamp INTEGER, description TEXT, document_id TEXT, UNIQUE(transaction_hash, log_index));`);
   old.prepare('INSERT INTO VEHICLES VALUES (?,?,?,?,?,?)').run(vehicleId, 'Renault', 'Clio', 2019, id('ancienne transaction'), '2023-01-01');
+  old.prepare('INSERT INTO REGISTRY_GARAGES VALUES (?,?,?)').run(garageWallet, 'authorized', 1);
   old.prepare('INSERT INTO MAINTENANCE_RECORDS VALUES (1,?,12500,?,0,?,?,0,1,NULL,NULL)')
-    .run(vehicleId, '0x' + '1'.repeat(40), id('facture'), id('intervention'));
+    .run(vehicleId, garageWallet, id('facture'), id('intervention'));
   old.close();
   process.env.AUTOTRUST_DB_PATH = filename;
   process.env.LEGACY_CONTRACT_ADDRESS = '0x' + '2'.repeat(40);
@@ -39,5 +42,7 @@ test('la migration pr√©serve les anciennes fiches, les interventions et leurs r√
   const db = getDatabase();
   assert.equal(db.prepare('SELECT public_id FROM VEHICLES').pluck().get(), row.public_id);
   assert.equal(db.prepare('SELECT mileage FROM MAINTENANCE_RECORDS WHERE vehicle_id=?').pluck().get(vehicleId), 12500);
+  assert.deepEqual(db.prepare('SELECT status, archived_at FROM REGISTRY_GARAGES WHERE wallet_address=?').get(garageWallet),
+    { status: 'authorized', archived_at: null });
   assert.deepEqual(db.pragma('foreign_key_check'), []);
 });

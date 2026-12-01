@@ -19,12 +19,15 @@
 .gm-header .ad-btn.ad-primary { background: #9de4d1; border-color: #a2edda; color: #103a35; }
 .gm-header .ad-btn.ad-primary:hover { background: #c6f3e6; color: #0c352e; }
 .gm-page .gm-panel { margin-top: 1.4rem; }
-.gm-table table { table-layout: fixed; }
-.gm-table th:nth-child(1) { width: 23%; }
-.gm-table th:nth-child(2) { width: 27%; }
-.gm-table th:nth-child(3) { width: 20%; }
-.gm-table th:nth-child(4) { width: 15%; }
+.gm-table { overflow-x: auto; }
+.gm-table table { table-layout: fixed; min-width: 840px; }
+.gm-table th:nth-child(1) { width: 17%; }
+.gm-table th:nth-child(2) { width: 17%; }
+.gm-table th:nth-child(3) { width: 8%; }
+.gm-table th:nth-child(4) { width: 17%; }
 .gm-table th:nth-child(5) { width: 15%; }
+.gm-table th:nth-child(6) { width: 11%; }
+.gm-table th:nth-child(7) { width: 15%; }
 .gm-table td { overflow-wrap: anywhere; }
 .gm-page .gm-table td { white-space: normal; }
 .gm-table code, .gm-identity code {
@@ -43,8 +46,14 @@
 .gm-status.authorized { background: #e0f3ea; color: #12654c; }
 .gm-status.failed { background: #fff0e6; color: #96451b; }
 .gm-status.syncing { background: #e7eff7; color: #305c80; }
+.gm-status-action { min-height: 34px; gap: .36rem; border: 1px solid transparent; font-family: inherit; cursor: pointer; }
+.gm-status-action:hover:enabled { border-color: currentColor; }
+.gm-status-action:disabled { cursor: wait; }
+.gm-status-action svg, .gm-remove svg { flex: none; }
 .gm-page .gm-row-action { min-height: 36px; padding: .32rem .62rem; font-size: .78rem; font-weight: 600; color: #394f5e; border: 1px solid #cdd9da; border-radius: 6px; background: #fff; }
 .gm-row-action:hover:enabled { color: #193c38; background: #f0f7f5; }
+.gm-page .gm-row-action.gm-remove { color: #873d2b; border-color: #e9d2ca; }
+.gm-page .gm-remove:hover:enabled { background: #fff3ed; }
 .gm-empty { display: grid; justify-items: center; gap: .8rem; padding: 3rem 1rem; color: var(--quiet); text-align: center; }
 .gm-panel .gm-progress { padding-inline: 1rem; }
 .gm-progress { margin-block: .8rem; color: #415c6a; font-size: .88rem; }
@@ -91,6 +100,7 @@
 }
 @media (max-width: 700px) {
   .gm-header::before { inset-inline-start: 13%; opacity: .55; }
+  .gm-table table { min-width: 0; }
   .gm-table table, .gm-table tbody, .gm-table tr { display: block; }
   .gm-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .gm-table tbody tr { padding: .7rem 1rem; }

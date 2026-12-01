@@ -17,14 +17,14 @@ Enseignante : Nourhene Ellouze
 
 ## 📌 Description
 
-Sur le marché de l'occasion, le trucage du compteur et les historiques d'entretien inventés sont fréquents. Cette DApp permet à des **garages accrédités** d'enregistrer sur la blockchain les interventions et le kilométrage d'un véhicule. Un acheteur potentiel peut ensuite **vérifier l'historique complet**, qui ne peut plus être modifié.
+Sur le marché de l'occasion, le trucage du compteur et les historiques d'entretien inventés sont fréquents. Cette DApp permet à des **garages accrédités** de déclarer les interventions et le kilométrage d’un véhicule. L’administrateur associe le portefeuille après contrôle du titre. Le titulaire se connecte avec MetaMask pour examiner les demandes et signer ses décisions EIP-712. Le relais AutoTrust paie le gaz. Un acheteur potentiel peut ensuite **vérifier l'historique complet**, qui ne peut plus être modifié.
 
 ### Pourquoi la blockchain ?
 
 - Le vendeur a intérêt à falsifier l'historique, il ne peut donc pas être la source de confiance.
 - Un garage seul peut modifier sa propre base de données.
 - L'historique est **immuable, partagé entre garages concurrents et vérifiable par tous**.
-- Aucun acteur unique ne contrôle le registre.
+- L’administrateur vérifie les rattachements et gère les agréments. Le garage signe la déclaration. Le propriétaire signe sa décision.
 
 ---
 
@@ -32,64 +32,63 @@ Sur le marché de l'occasion, le trucage du compteur et les historiques d'entret
 
 | Rôle | Droits |
 |---|---|
-| **Administrateur** (autorité de contrôle) | Accréditer ou retirer un garage |
-| **Garage accrédité** | Ajouter une intervention sur un véhicule dont le propriétaire l'a autorisé |
-| **Propriétaire** | Enregistrer son véhicule, autoriser/révoquer un garage, proposer un transfert |
-| **Acheteur / vérificateur** | Consulter l'historique (lecture publique) et accepter un transfert |
+| Administrateur | Vérifier le titre de propriété hors chaîne, enregistrer les véhicules avec le portefeuille du titulaire et gérer les agréments des garages. Le formulaire reprend les coordonnées d’un titulaire déjà enregistré. |
+| Garage agréé | Déposer le justificatif, signer une déclaration sur Ethereum et suivre son statut. |
+| Propriétaire | Se connecter avec MetaMask, consulter ses véhicules et leurs demandes dans `/owner`, puis confirmer ou contester par signature EIP-712. Le titulaire met à jour son nom, ses coordonnées et son adresse postale dans **Mes coordonnées**. |
+| Acheteur | Consulter le passeport public et vérifier l’empreinte de sa copie d’un justificatif. |
 
----
+### Parcours d’une intervention
 
-## ⚙️ Logique métier
+1. L’administrateur vérifie le titre officiel, renseigne l’adresse publique et les coordonnées privées, puis signe `registerVehicle(vehicleId, plateCommitment, owner)`.
+2. Le registre rattache le portefeuille dans la transaction d’inscription. Dès confirmation de la fiche, le propriétaire se connecte avec ce portefeuille. Le nom, la matricule et les coordonnées restent hors chaîne.
+3. Le garage agréé recherche la matricule, renseigne l’intervention et téléverse sa facture. Le backend calcule le SHA-256 du fichier. Le garage signe `submitMaintenance`. Une seule déclaration peut être en attente par véhicule.
+4. L’indexeur alimente le tableau de bord du propriétaire à partir de l’événement `MaintenanceSubmitted`. Le propriétaire examine la déclaration et signe le message structuré dans MetaMask. Express vérifie la signature puis le relais envoie la transaction. Seule une approbation sur Ethereum actualise le dernier kilométrage confirmé.
+5. Le délai de décision est de sept jours depuis le bloc de déclaration. À l’échéance, la lecture du contrat indique l’expiration. Un appel à `expireMaintenance` ou la déclaration suivante en inscrit l’événement. Le kilométrage confirmé est conservé.
 
-- **Identifiant du véhicule** : hash (keccak256) du numéro de châssis (VIN). Aucune donnée personnelle n'est stockée.
-- **Règle anti-fraude** : le kilométrage enregistré doit être **supérieur ou égal** au précédent, sinon la transaction est rejetée.
-- **Autorisation du propriétaire** : un garage ne peut intervenir que s'il a été autorisé.
-- **Alerte d'anomalie** : un écart suspect (ex. plus de 100 000 km en un mois) déclenche l'événement `AnomalieDetectee`.
-- **Transfert en deux étapes** : le vendeur propose, l'acheteur accepte.
-- **Score de confiance** : calculé selon le nombre d'interventions et de garages distincts.
-
-### Fonctions principales du contrat `PasseportVehicule`
-
-| Fonction | Acteur | Description |
-|---|---|---|
-| `accrediterGarage(adresse)` | Admin | Accrédite un garage |
-| `retirerGarage(adresse)` | Admin | Retire l'accréditation |
-| `enregistrerVehicule(hashVIN, km)` | Propriétaire | Enregistre un véhicule |
-| `autoriserGarage(hashVIN, garage)` | Propriétaire | Autorise un garage à intervenir |
-| `revoquerAutorisation(hashVIN, garage)` | Propriétaire | Retire l'autorisation |
-| `ajouterIntervention(hashVIN, km, type, hashFacture)` | Garage | Ajoute une intervention |
-| `proposerTransfert(hashVIN, acheteur)` | Propriétaire | Propose la vente |
-| `accepterTransfert(hashVIN)` | Acheteur | Accepte et devient propriétaire |
-| `getHistorique(hashVIN)` | Public | Lit les interventions |
-| `scoreConfiance(hashVIN)` | Public | Retourne le score de confiance |
-
-### Événements
-
-`GarageAccredite`, `GarageRetire`, `VehiculeEnregistre`, `InterventionAjoutee`, `TransfertPropose`, `ProprieteTransferee`, `AnomalieDetectee`
-
----
-
-## 🏗️ Architecture
-
-```
-┌──────────────┐     ethers.js      ┌────────────────────┐
-│  Interface   │ ◄────────────────► │   MetaMask         │
-│  Web (HTML/  │                    └─────────┬──────────┘
-│  JS)         │                              │
-└──────────────┘                              ▼
-                                   ┌────────────────────┐
-                                   │ Smart contract     │
-                                   │ PasseportVehicule  │
-                                   │ (Hardhat local)    │
-                                   └────────────────────┘
+```mermaid
+sequenceDiagram
+    actor G as Garage agréé
+    participant UI as React et MetaMask
+    participant API as Express et SQLite
+    participant C as VehicleRegistry
+    participant L as Indexeur
+    actor P as Propriétaire
+    G->>UI: Kilométrage, type, description, facture
+    UI->>API: Déposer le justificatif privé
+    API-->>UI: Identifiant et SHA-256
+    UI->>C: submitMaintenance signé par le garage
+    C-->>L: MaintenanceSubmitted
+    L->>API: Indexer la demande en attente
+    P->>UI: Se connecter avec MetaMask et ouvrir la demande
+    UI->>API: Lire les données et le justificatif du véhicule
+    alt Accord du propriétaire
+        UI->>API: Signature EIP-712 de confirmation
+        API->>C: approveMaintenanceBySig via le relais
+        C-->>L: MaintenanceApproved
+    else Contestation
+        UI->>API: Enregistrer le motif et obtenir son SHA-256
+        UI->>API: Signature EIP-712 de contestation
+        API->>C: rejectMaintenanceBySig via le relais
+        C-->>L: MaintenanceRejected
+    else Délai de sept jours écoulé
+        UI->>C: expireMaintenance signé par un portefeuille
+        C-->>L: MaintenanceExpired
+    end
+    L->>API: Mettre à jour la copie et les notifications
+    UI->>C: Lire les déclarations et les décisions du passeport
 ```
 
-| Stockage | Données |
+Le passeport public distingue les déclarations en attente, approuvées, contestées, expirées et historiques sans preuve du propriétaire. Les deux signatures attestent les déclarations des parties. La véracité physique du kilométrage dépend du relevé effectué.
+
+## 🏗️ Architecture et confidentialité
+
+React utilise un provider JSON-RPC pour lire Ethereum et MetaMask pour signer. Express authentifie le portefeuille, vérifie ses droits sur le contrat et conserve les données privées hors chaîne.
+
+| Emplacement | Données |
 |---|---|
-| **Sur chaîne** | hash du VIN, propriétaire, interventions (date, km, type, hash de facture, garage), statut des garages |
-| **Hors chaîne** | factures PDF et photos (seul leur hash est enregistré) |
-
----
+| Ethereum | Identifiant technique aléatoire du véhicule, engagement salé de la matricule, adresses des portefeuilles, kilométrage, type, horodatage, empreintes et décisions. Le lien portefeuille–véhicule est public et pseudonyme. |
+| SQLite | Nom du titulaire, email et téléphone chiffrés en AES-256-GCM, matricule chiffrée, HMAC de recherche, sel chiffré, descriptions, motifs privés et notifications. La session MetaMask et le registre déterminent l’accès aux demandes privées. |
+| Stockage privé du backend | Fichiers PDF, JPEG et PNG dans `backend/uploads`, servis après contrôle d’accès. Le titre de propriété est vérifié manuellement. |
 
 ## 📁 Dossiers utiles au déploiement
 
@@ -99,13 +98,49 @@ Sur le marché de l'occasion, le trucage du compteur et les historiques d'entret
 | `backend/` | API Express, base SQLite et service d’indexation des événements Ethereum. |
 | `frontend/` | Application React/Vite et ABI du contrat dans `src/contracts/VehicleRegistry.json`. |
 
-## 🚀 Déploiement local et démarrage d’AutoTrust
+## Déploiement local du registre v7
 
-Utilisez une version à jour de **Node.js 24 LTS** avec npm. Ouvrez chaque terminal PowerShell à la **racine du dépôt**. Trois processus restent ouverts pendant la démonstration : le nœud Hardhat, l’API Express et le frontend Vite.
+### Déployer le registre du profil localhost
 
-### 1. Installer les dépendances
+Sur `localhost` (chaîne 31337), Ignition autorise le portefeuille indiqué par `RELAYER_ADDRESS` dans `backend/.env` lors du déploiement du registre. Lancez la commande depuis `blockchain` lorsque le nœud Hardhat est prêt.
 
-À la première installation, installez les dépendances des trois projets depuis la racine.
+```powershell
+npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost
+```
+
+Pour autoriser le relais sur un registre déjà en service, exécutez cette commande à la racine du dépôt.
+
+```powershell
+npm --prefix backend run relay:authorize:local
+```
+
+La commande lit la configuration du backend et utilise le compte administrateur du nœud Hardhat pour autoriser le portefeuille relais sur le contrat existant. Le portefeuille relais doit disposer d’ETH de test pour transmettre les décisions. Une autorisation déjà présente est vérifiée sans renvoyer de transaction.
+
+### Profil propriétaire isolé
+
+Le profil propriétaire dispose de son propre nœud, de son journal Ignition, de sa base SQLite, de son dossier de factures et de ses secrets. Les terminaux PowerShell ci-dessous partent de la racine du dépôt. Node.js 24 LTS et npm sont requis.
+
+| Service | Valeur du profil isolé |
+|---|---|
+| Interface | http://localhost:5175 |
+| API | http://localhost:4002/api/v1 |
+| RPC | http://127.0.0.1:8547 |
+| MetaMask | AutoTrust Local · chain ID 31338 (`0x7a6a`) · ETH |
+
+### Vérifier une instance déjà en service
+
+```powershell
+$api = 'http://localhost:4002/api/v1'
+Invoke-RestMethod "$api/health"
+Invoke-RestMethod "$api/blockchain/status"
+Invoke-RestMethod "$api/garages"
+```
+
+Le statut attendu contient `connected = true`, `chainId = 31338`, `registryVersion = 7` et l’adresse remontée par Ignition. Si le nœud répond, conservez son processus. Hardhat stocke les blocs en mémoire et un nouveau processus crée un nouvel historique. L’identifiant d’instance permet à AutoTrust de détecter ce changement.
+
+### Première installation ou reprise des services
+
+À la première installation, installez les dépendances.
 
 ```powershell
 npm --prefix blockchain ci
@@ -113,154 +148,116 @@ npm --prefix backend ci
 npm --prefix frontend ci
 ```
 
-### 2. Terminal 1 — Démarrer le réseau Ethereum
+**Terminal 1 · Ethereum.** Démarrez cette commande uniquement pour une nouvelle instance isolée. La redirection de la sortie évite l’affichage des clés de test imprimées par Hardhat.
 
 ```powershell
 cd blockchain
-npx hardhat node
+npx hardhat node --network ownershipNode --hostname 127.0.0.1 --port 8547 1>$null
 ```
 
-Laissez ce terminal ouvert. Le RPC écoute sur `http://127.0.0.1:8545` et le chain ID est `31337`. Si le nœud de la démonstration tourne déjà, gardez cette instance : son arrêt fait perdre l’état de la chaîne locale en mémoire.
-
-### 3. Terminal 2 — Déployer VehicleRegistry avec Ignition
-
-Si le registre est déjà déployé sur le nœud en cours, reprenez son adresse et passez à l’étape 4. Pour un premier déploiement, ouvrez le projet Hardhat et compilez le contrat :
+**Terminal 2 · Registre et relais.** La préparation vérifie le chain ID et l’identité de l’instance. Elle finance un relais dédié en ETH de test, déploie le module Ignition `OwnerReview.ts` qui utilise `VehicleRegistry.ts`, autorise le relais, puis vérifie le contrat déployé. Le même journal permet de reprendre la préparation sur ce nœud.
 
 ```powershell
-cd blockchain
-npx hardhat compile
+node backend/scripts/setupOwnershipLocal.js
 ```
 
-La commande standard utilise le journal `chain-31337`. Sur un **nœud neuf** avec le journal d’une ancienne instance dans le dépôt, choisissez directement la variante avec `--deployment-id` ci-dessous pour conserver cet historique.
+La préparation génère `backend/.env.ownership-v7.local` et `frontend/.env.ownership-v7.local`. Elle conserve les secrets dans `backend/.env.ownership-v7.keys`.
 
-```powershell
-npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost
-```
-
-Ignition affiche l’adresse publique de `VehicleRegistryModule#VehicleRegistry` et la consigne par défaut dans `blockchain/ignition/deployments/chain-31337/deployed_addresses.json`. Notez l’adresse affichée pour configurer les deux applications.
-
-**Variante pour un nouveau journal.** Choisissez un identifiant encore inutilisé sur ce poste :
-
-```powershell
-npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost --deployment-id demo-locale-01
-```
-
-L’adresse de cette variante se trouve dans `blockchain/ignition/deployments/demo-locale-01/deployed_addresses.json`.
-
-### 4. Relier l’API et le frontend au même contrat
-
-Dans les deux fichiers ci-dessous, remplacez `<adresse affichée par Ignition>` par la **même adresse publique**. Si les fichiers existent déjà, mettez à jour les entrées concernées et conservez les secrets existants.
-
-**`backend/.env`**
-
-```dotenv
-PORT=4000
-RPC_URL=http://127.0.0.1:8545
-CONTRACT_ADDRESS=<adresse affichée par Ignition>
-START_BLOCK=0
-```
-
-L’API exige aussi un `JWT_SECRET` d’au moins 32 octets. La recherche par matricule utilise `PLATE_LOOKUP_SECRET` et `PLATE_SALT_ENCRYPTION_KEY`, deux secrets distincts de 32 octets chacun, encodés en 64 caractères hexadécimaux. Pour une première installation, vous pouvez générer chaque valeur séparément avec `node -p "require('node:crypto').randomBytes(32).toString('hex')"` et la renseigner uniquement dans `backend/.env`.
-
-**`frontend/.env`**
-
-```dotenv
-VITE_API_BASE_URL=http://localhost:4000/api/v1
-VITE_RPC_URL=http://127.0.0.1:8545
-VITE_CONTRACT_ADDRESS=<adresse affichée par Ignition>
-```
-
-Si vous avez modifié l’interface Solidity, actualisez aussi l’ABI du frontend. Depuis le terminal 2, toujours dans `blockchain/` :
-
-```powershell
-Copy-Item artifacts/contracts/VehicleRegistry.sol/VehicleRegistry.json ../frontend/src/contracts/VehicleRegistry.json
-```
-
-### 5. Terminal 3 — Démarrer le backend
+**Terminal 3 · Backend.**
 
 ```powershell
 cd backend
-npm run dev
+node --env-file=.env.ownership-v7.keys --env-file=.env.ownership-v7.local server.js
 ```
 
-Express écoute sur `http://localhost:4000`. Le serveur démarre l’indexeur et SQLite initialise ses tables à l’ouverture de la base.
-
-### 6. Terminal 4 — Démarrer le frontend
+**Terminal 4 · Frontend.**
 
 ```powershell
 cd frontend
-npm run dev
+npm run dev -- --mode ownership-v7 --host localhost --port 5175 --strictPort
 ```
 
-Ouvrez **http://localhost:5173**. Pour signer une transaction, sélectionnez dans MetaMask le réseau **Hardhat Local** avec le RPC `http://127.0.0.1:8545`, le chain ID `31337` et la devise `ETH`. Le compte qui a déployé le registre est administrateur. La recherche publique par matricule fonctionne sans portefeuille.
+Sur `/login`, connectez le compte qui a déployé le registre et agrémentez le garage depuis l’espace administrateur. Enregistrez le véhicule avec le portefeuille et les coordonnées du titulaire. Le garage utilise **Rechercher un véhicule** puis **Ajouter une intervention**. Le titulaire se connecte à son tour avec son portefeuille pour ouvrir **Mes véhicules** et examiner l’intervention.
 
-### 7. Requêtes de vérification
+Pour envoyer les résultats de décision par email ou SMS, configurez `SMTP_URL` et `SMTP_FROM`, ou `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` et `TWILIO_FROM` dans le backend. Les inscriptions et les demandes sont accessibles depuis l’espace propriétaire sans invitation.
 
-Réutilisez le terminal 2 après le déploiement. Ces requêtes PowerShell sont en lecture seule.
+### Conservation des données et migration
+
+La base historique se trouve dans `backend/database/autotrust.sqlite`. Le profil v7 utilise sa propre base `backend/database/ownership-local-v7/autotrust.sqlite` et le dossier `backend/uploads/ownership-local-v7`.
+
+Pour contrôler un RPC candidat en lecture seule avec la base historique, lancez depuis la racine du dépôt dans un terminal utilisant la configuration historique.
 
 ```powershell
-$api = 'http://localhost:4000/api/v1'
-Invoke-RestMethod "$api/health"
-Invoke-RestMethod "$api/blockchain/status"
-Invoke-RestMethod "$api/garages"
+node backend/scripts/verifyPassportChain.js http://127.0.0.1:8545
+node backend/scripts/verifyPassportChain.js http://127.0.0.1:8546
 ```
 
-`/health` doit retourner `service = AutoTrust` et `status = ok`. Pour valider la connexion Ethereum, vérifiez que `/blockchain/status` retourne `connected = true`, `chainId = 31337` et l’adresse du contrat déployé. La liste des garages peut être vide sur une nouvelle installation.
+Les inscriptions historiques confirmées requièrent leur chaîne d’origine, avec des reçus, blocs et engagements vérifiables. Sur cette chaîne, le module accepte `previousRegistry` et `migratingGarages`. Le contrat vérifie l’administrateur de la source et les agréments. Le rattachement reprend l’historique du passeport et conserve le portefeuille associé par le registre source. Les anciens relevés sans décision propriétaire gardent le statut historique. Sur un registre v6 encore actif, le titulaire peut compléter une proposition existante depuis **Mes véhicules**.
 
-Pour tester le parcours acheteur, saisissez la matricule d’un véhicule déjà enregistré. Une correspondance vérifiée renvoie son `public_id`. Une matricule inconnue renvoie HTTP 404.
+Après le redémarrage d’un nœud, un titulaire déjà enregistré peut accéder à son profil avec MetaMask. Le tableau de bord signale les fiches qui exigent leur registre d’origine et affiche les véhicules vérifiés sur la chaîne connectée.
+
+La sauvegarde en ligne de SQLite inclut les écritures WAL. Exécutez ces commandes depuis la racine du projet.
 
 ```powershell
+cd backend
+node --env-file=.env.ownership-v7.local --input-type=module -e "import DB from 'better-sqlite3'; const db=new DB(process.env.AUTOTRUST_DB_PATH,{readonly:true,fileMustExist:true});try {await db.backup('database/ownership-local-v7/backup-'+Date.now()+'.sqlite')} finally {db.close()}"
+```
+
+Sauvegardez également les fichiers de profil, les justificatifs, le journal `blockchain/ignition/deployments/ownership-local-v7` et les paramètres publics Ignition. Conservez une copie protégée des secrets. La restauration des blocs exige un nœud dont le stockage de chaîne est persistant.
+
+### Requête publique par matricule
+
+```powershell
+$api = 'http://localhost:4002/api/v1'
 $matricule = Read-Host 'Matricule du véhicule'
-Invoke-RestMethod "$api/vehicles/lookup?registrationNumber=$([uri]::EscapeDataString($matricule))"
+$passeport = Invoke-RestMethod "$api/vehicles/lookup?registrationNumber=$([uri]::EscapeDataString($matricule))"
+Invoke-RestMethod "$api/vehicles/public/$($passeport.public_id)"
+Invoke-RestMethod "$api/vehicles/public/$($passeport.public_id)/history?offset=0"
 ```
 
----
+Une recherche inconnue renvoie HTTP 404. Une incohérence d’engagement empêche la publication du résultat.
 
 ## 🎬 Scénarios de démonstration
 
-| # | Scénario | Résultat attendu |
-|---|---|---|
-| 1 | Le garage accrédité et autorisé ajoute une vidange à 85 000 km, l'acheteur consulte l'historique | ✅ Succès, événement `InterventionAjoutee` |
-| 2 | Le même garage enregistre 60 000 km | ❌ Rejet : kilométrage inférieur |
-| 3 | Un garage non accrédité ou non autorisé ajoute une intervention | ❌ Rejet : accès non autorisé |
-| 4 | Un compte quelconque tente de transférer un véhicule qui n'est pas le sien | ❌ Rejet : non propriétaire |
-| 5 | Un saut de plus de 100 000 km en un mois | ⚠️ Événement `AnomalieDetectee` |
+| Action | Résultat attendu |
+|---|---|
+| Un tiers ouvre une demande | L’API réserve la demande et son justificatif à la session du portefeuille rattaché. |
+| Le garage déclare un kilométrage supérieur | La déclaration apparaît en attente. Le kilométrage de référence reste inchangé. |
+| Le propriétaire confirme | La décision est publique et le kilométrage est actualisé. |
+| Le propriétaire conteste | Le motif reste privé et son empreinte est publiée. |
+| Aucune réponse après sept jours | Le statut lu devient expiré et le dernier kilométrage confirmé est conservé. |
 
----
+Le rapport d’intégration retrace le [parcours du registre v6](docs/validation-quatre-acteurs.md).
 
 ## 🧪 Tests
 
-Les tests Hardhat couvrent :
+Depuis la racine, ces commandes utilisent des réseaux de test isolés et des bases temporaires.
 
-- l'accréditation et le retrait d'un garage (admin uniquement) ;
-- l'enregistrement d'un véhicule ;
-- l'ajout d'une intervention valide ;
-- le rejet d'un kilométrage décroissant ;
-- le rejet d'un garage non accrédité ou non autorisé ;
-- le transfert de propriété en deux étapes ;
-- l'émission des événements.
-
-```bash
+```powershell
+Push-Location blockchain
+npx hardhat compile
 npx hardhat test
+Pop-Location
+npm --prefix backend test
+npm --prefix frontend test
+npm --prefix frontend run lint
+npm --prefix frontend run build -- --mode ownership-v7
 ```
-
----
 
 ## 🔐 Sécurité et bonnes pratiques
 
 - Uniquement des **comptes et fonds de test**.
 - **Aucune clé privée ni phrase de récupération** n'est publiée dans le dépôt (les clés du nœud Hardhat sont publiques et sans valeur réelle).
-- **Aucune donnée personnelle réelle** n'est écrite sur la blockchain : uniquement des hash.
+- Gardez les noms, coordonnées et pièces d’identité hors chaîne. Les adresses des portefeuilles et leur rattachement aux véhicules sont visibles sur Ethereum.
 - Le fichier `.env` (s'il existe) est listé dans `.gitignore`.
 
 ---
 
 ## ⚠️ Limites du prototype
 
-- **Problème de l'oracle** : la blockchain garantit qu'une donnée ne peut plus être modifiée, pas qu'elle était exacte au départ. Un garage malhonnête peut saisir un faux kilométrage.
+- **Problème de l'oracle** : la blockchain garantit qu'une donnée ne peut plus être modifiée, pas qu'elle était exacte au départ. Un garage peut soumettre un relevé erroné.
 - La confiance repose sur **l'accréditation des garages** par l'autorité (point de confiance résiduel).
-- La perte de la clé privée d'un propriétaire bloque la gestion du véhicule (pas de récupération prévue).
-- Le seuil d'anomalie est fixe et simplifié.
+- Une revente ou la récupération d’un portefeuille perdu demande une procédure de transfert dédiée.
 - Les factures hors chaîne ne sont pas stockées de façon décentralisée dans ce prototype.
 
 ### Pistes d'amélioration
@@ -274,7 +271,7 @@ npx hardhat test
 
 ## 🛠️ Technologies
 
-Solidity · Hardhat · ethers.js · MetaMask · HTML/CSS/JavaScript
+Solidity · Hardhat · ethers.js · MetaMask · React/Vite · Express · SQLite
 
 ---
 
