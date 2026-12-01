@@ -1,6 +1,6 @@
 import { isHexString } from 'ethers'
 import api, { getToken } from './api.js'
-import { recoverVehicleRegistration, registerVehicle } from './contractService.js'
+import { getVehicleOwner, recoverVehicleRegistration, registerVehicle } from './contractService.js'
 
 const sessions = new Map()
 const changes = new EventTarget()
@@ -38,7 +38,7 @@ export function startAnotherVehicle(key) {
   if (!step && (record?.saved || !record?.transactionHash)) publish(key, null)
 }
 
-export async function submitVehicle(key, admin, metadata) {
+export async function submitVehicle(key, admin, metadata, ownerProfile) {
   const previous = registrationState(key)
   if (previous.step || previous.record?.saved) return
   const token = getToken()
@@ -50,7 +50,7 @@ export async function submitVehicle(key, admin, metadata) {
       record = { ...metadata, requestId: sameInput ? record.requestId : crypto.randomUUID() }
       publish(key, record, 'Réservation de la matricule…')
       const { registrationNumber, brand, model, year, additionalInfo } = record
-      const { data } = await api.post('/vehicles/reservations', { registrationNumber, brand, model, year, additionalInfo },
+      const { data } = await api.post('/vehicles/reservations', { registrationNumber, brand, model, year, additionalInfo, ownerProfile },
         { headers: { 'Idempotency-Key': record.requestId } })
       if (data.status !== 'pending' || !isHexString(data.vehicleId, 32) || !isHexString(data.plateCommitment, 32)) throw new Error('Réservation invalide.')
       record = { ...record, ...data }
@@ -59,7 +59,10 @@ export async function submitVehicle(key, admin, metadata) {
     if (!record.confirmed) {
       const recovery = await recoverVehicleRegistration(record.vehicleId, record.plateCommitment, record.transactionHash)
       if (recovery?.pending) throw new Error('La transaction attend encore sa confirmation. Réessayez dans quelques instants.')
-      if (recovery?.hash) record = { ...record, transactionHash: recovery.hash, confirmed: true }
+      if (recovery?.hash) {
+        if ((await getVehicleOwner(record.vehicleId)).toLowerCase() !== record.owner.toLowerCase()) throw new Error('Le propriétaire inscrit diffère de celui du formulaire.')
+        record = { ...record, transactionHash: recovery.hash, confirmed: true }
+      }
       else if (record.transactionHash) {
         record = { ...record, transactionHash: null }
         throw new Error(recovery?.failed ? 'La transaction n’a pas enregistré ce véhicule. Vous pouvez réessayer avec le même identifiant.'
@@ -73,7 +76,7 @@ export async function submitVehicle(key, admin, metadata) {
       }
       if (getToken() !== token) throw new Error('Reconnectez le portefeuille administrateur.')
       publish(key, record, 'Confirmez la transaction dans MetaMask…')
-      const receipt = await registerVehicle(record.vehicleId, record.plateCommitment, admin, transaction => {
+      const receipt = await registerVehicle(record.vehicleId, record.plateCommitment, record.owner, admin, transaction => {
         record = { ...record, transactionHash: transaction.hash }
         publish(key, record, 'Transaction envoyée. En attente de confirmation Ethereum…')
       }, message => publish(key, record, message))

@@ -94,7 +94,7 @@ Ses responsabilités :
 - Gérer les garages agréés.
 - Autoriser ou désactiver les garages.
 - Enregistrer les interventions.
-- Vérifier les autorisations.
+- Associer un propriétaire au véhicule et vérifier son consentement pour chaque garage.
 - Vérifier la cohérence des kilométrages.
 - Conserver l'historique des interventions.
 - Émettre des événements blockchain.
@@ -140,7 +140,7 @@ flowchart TD
 
     A --> F["Frontend React"]
     G --> F
-    P --> F
+    P -->|"Autoriser ou révoquer un garage pour son véhicule"| F
     U --> F
 
     F -->|"Lecture et écriture des données"| API["Backend Node.js / Express"]
@@ -171,6 +171,7 @@ Le système utilise deux types de stockage.
 Les données suivantes sont conservées dans le smart contract :
 
 - Identifiant unique du véhicule sous forme de bytes32.
+- Adresse du propriétaire, engagement de la plaque et permissions par véhicule et garage.
 - Dernier kilométrage enregistré.
 - Nombre d'interventions.
 - Kilométrage de chaque intervention.
@@ -227,6 +228,7 @@ intervention effectuée par un garage agréé.
 ```mermaid
 sequenceDiagram
 
+    actor Propriétaire
     actor Garage
     participant Front as Frontend React
     participant API as Backend Express
@@ -235,6 +237,8 @@ sequenceDiagram
     participant SC as Smart Contract
     participant ETH as Blockchain Ethereum
 
+    Propriétaire->>MM: Autorise un garage agréé pour ce véhicule
+    MM->>SC: authorizeGarageForVehicle(vehicleId, garage)
     Garage->>Front: Remplit le formulaire
     Front->>API: Envoie les informations et le document
 
@@ -246,7 +250,7 @@ sequenceDiagram
     MM->>SC: addMaintenance()
 
     SC->>SC: Vérifie le véhicule
-    SC->>SC: Vérifie l'autorisation du garage
+    SC->>SC: Vérifie agrément global et permission du propriétaire
     SC->>SC: Vérifie le kilométrage
 
     alt Toutes les conditions sont respectées

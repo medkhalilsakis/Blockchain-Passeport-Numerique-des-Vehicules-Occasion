@@ -3,7 +3,7 @@ import { buildModule } from
     "@nomicfoundation/hardhat-ignition/modules";
 
 export default buildModule(
-    "VehicleRegistryModule",
+    "VehicleRegistryOwnersModule",
     (m) => {
 
         const registry = m.contract("VehicleRegistry", [

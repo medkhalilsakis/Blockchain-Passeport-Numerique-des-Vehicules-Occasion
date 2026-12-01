@@ -47,7 +47,7 @@ L'application repose sur trois composants :
 Un acheteur peut rechercher un véhicule et consulter
 son historique.
 
-Un garage agréé peut ajouter une intervention.
+L’administrateur associe le véhicule au portefeuille de son propriétaire. Celui-ci choisit les garages agréés qui peuvent intervenir sur ce véhicule.
 
 Le smart contract bloque les opérations non autorisées
 et les kilométrages inférieurs au dernier relevé validé.

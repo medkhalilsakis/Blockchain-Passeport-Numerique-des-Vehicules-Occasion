@@ -3,7 +3,7 @@
 
 ## 1. Administrateur
 - Connexion par MetaMask.
-- Enregistrement des véhicules.
+- Enregistrement des véhicules avec le portefeuille du propriétaire.
 - Ajout des garages.
 - Autorisation des garages.
 - Désactivation des garages.
@@ -11,7 +11,7 @@
 
 ## 2. Garage agréé
 - Connexion par MetaMask.
-- Recherche de véhicules.
+- Liste des véhicules pour lesquels le garage possède une permission effective.
 - Consultation du dernier kilométrage.
 - Ajout d'une intervention.
 - Téléchargement d'une facture.
@@ -21,7 +21,9 @@
 ## 3. Propriétaire
 - Consultation des informations du véhicule.
 - Consultation du carnet d'entretien.
-- Accès aux justificatifs autorisés.
+- Connexion MetaMask et liste des véhicules associés à son portefeuille.
+- Consultation des garages agréés et de leurs permissions par véhicule.
+- Autorisation et révocation signées pour chacun de ses véhicules.
 
 ## 4. Acheteur
 - Recherche publique d'un véhicule.

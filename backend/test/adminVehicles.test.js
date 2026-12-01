@@ -23,10 +23,11 @@ test('catalogue administrateur paginé, matricule vérifiée, identifiant et gar
   const { body: reserved } = await api.post('/api/v1/vehicles/reservations').set('Authorization', token).send(input).expect(201);
   assert.equal((await list().expect(200)).body.total, 0);
   assert.equal((await list({ q: reserved.vehicleId }).expect(200)).body.total, 0);
-  const receipt = await (await registry.registerVehicle(reserved.vehicleId, reserved.plateCommitment)).wait();
+  const receipt = await (await registry.registerVehicle(reserved.vehicleId, reserved.plateCommitment, admin.address)).wait();
   await api.post('/api/v1/vehicles/reservations/' + reserved.reservationId + '/confirm')
     .set('Authorization', token).send({ transactionHash: receipt.hash }).expect(200);
   await (await registry.authorizeGarage(garage.address)).wait();
+  await (await registry.authorizeGarageForVehicle(reserved.vehicleId, garage.address)).wait();
   const garageToken = await login(garage);
   await api.get(path).set('Authorization', garageToken).expect(403);
   for (const mileage of [8000, 9000]) {

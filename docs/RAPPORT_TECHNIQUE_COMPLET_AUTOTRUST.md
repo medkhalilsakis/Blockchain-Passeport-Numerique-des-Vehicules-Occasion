@@ -1,5 +1,7 @@
 # AutoTrust — Rapport technique complet
 
+> Ce rapport et sa version Word décrivent le registre de novembre 2026. Le rôle Propriétaire et la procédure de passage à la nouvelle version sont documentés dans [le guide du registre avec propriétaires](06-registre-proprietaires.md).
+
 Registre de maintenance et passeport numérique des véhicules d’occasion • Projet Blockchain IGL4 • 28 novembre 2026
 
 **Question de soutenance.** Un acheteur qui saisit une matricule peut-il vérifier qui a déclaré un kilométrage, à quelle date et avec quel justificatif ? AutoTrust relie une recherche familière à des écritures signées. La vérification porte sur des déclarations de garage et sur les octets des justificatifs. La mesure physique du compteur demande une preuve supplémentaire.

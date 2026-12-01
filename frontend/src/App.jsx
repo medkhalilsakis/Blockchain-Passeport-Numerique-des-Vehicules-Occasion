@@ -16,6 +16,7 @@ const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage.j
 const GarageManagementPage = lazy(() => import('./pages/admin/GarageManagementPage.jsx'))
 const VehicleManagementPage = lazy(() => import('./pages/admin/VehicleManagementPage.jsx'))
 const VehicleRegistrationPage = lazy(() => import('./pages/admin/VehicleRegistrationPage.jsx'))
+const PermissionsPage = lazy(() => import('./pages/permissions/PermissionsPage.jsx'))
 const GarageLayout = lazy(() => import('./layouts/GarageLayout.jsx'))
 const GarageDashboardPage = lazy(() => import('./pages/garage/GarageDashboardPage.jsx'))
 const AddMaintenancePage = lazy(() => import('./pages/garage/AddMaintenancePage.jsx'))
@@ -48,9 +49,15 @@ export default function App() {
                 <Route path="vehicules" element={<Navigate to="/admin/vehicles" replace />} />
               </Route>
             </Route>
+            <Route element={<ProtectedRoute requiredRole="OWNER" />}>
+              <Route path="/owner" element={<PermissionsPage view="dashboard" />} />
+              <Route path="/owner/vehicles" element={<PermissionsPage view="vehicles" />} />
+              <Route path="/owner/vehicles/:vehicleId" element={<PermissionsPage view="detail" />} />
+            </Route>
             <Route element={<ProtectedRoute requiredRole="GARAGE" />}>
               <Route path="/garage" element={<GarageLayout />}>
                 <Route index element={<GaragePage component={GarageDashboardPage} />} />
+                <Route path="permissions" element={<PermissionsPage view="garage" />} />
                 <Route path="maintenance/new" element={<GaragePage component={AddMaintenancePage} />} />
                 <Route path="vehicules/:reference" element={<GaragePage component={GarageVehiclePage} />} />
               </Route>

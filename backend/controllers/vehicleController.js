@@ -33,7 +33,9 @@ export function showGarageMaintenance(req, res) {
 
 export function reserve(req, res) {
   const input = registration.omit({ vehicleId: true, transactionHash: true })
-    .extend({ registrationNumber: z.string().max(64) }).parse(req.body);
+    .extend({ registrationNumber: z.string().max(64), ownerProfile: z.strictObject({
+      address: walletAddress, firstName: z.string().trim().min(1).max(100), lastName: z.string().trim().min(1).max(100),
+    }).optional() }).parse(req.body);
   const key = z.uuid().optional().parse(req.get('Idempotency-Key'));
   res.status(201).set('Cache-Control', 'no-store').json(reserveVehicle(input, key));
 }

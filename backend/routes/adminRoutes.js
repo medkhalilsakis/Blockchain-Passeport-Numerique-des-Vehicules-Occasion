@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { getDatabase } from '../database/connection.js';
 import { authenticate, requireAdmin } from '../middleware/authenticate.js';
 import { archiveVehicle, listAdminVehicles, updateVehicleMetadata } from '../services/vehicleService.js';
-import { vehicleMetadata } from '../utils/validation.js';
+import { findOwnerProfile } from '../services/ownerProfiles.js';
+import { vehicleMetadata, walletAddress } from '../utils/validation.js';
 
 const router = Router();
 const vehicleListQuery = z.strictObject({
@@ -11,6 +12,11 @@ const vehicleListQuery = z.strictObject({
   page: z.coerce.number().int().positive().default(1),
 });
 const vehiclePatch = vehicleMetadata.partial().refine(input => Object.keys(input).length > 0, 'Aucun champ à modifier.');
+
+router.get('/owners/:address', authenticate, requireAdmin, (req, res) => {
+  const address = walletAddress.parse(req.params.address);
+  res.set('Cache-Control', 'private, no-store').json({ profile: findOwnerProfile(getDatabase(), address) ?? null });
+});
 
 router.get('/vehicles', authenticate, requireAdmin, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');

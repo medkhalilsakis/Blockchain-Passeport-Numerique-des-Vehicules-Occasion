@@ -17,7 +17,8 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const api = request(app);
   const root = '/api/v1/vehicles';
   const path = root + '/reservations';
-  const input = { registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: 2021 };
+  const ownerProfile = { address: admin.address, firstName: 'Camille', lastName: 'Exemple' };
+  const input = { ownerProfile, registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: 2021 };
   const { body: challenge } = await api.post('/api/v1/auth/nonce').send({ address: admin.address }).expect(200);
   const signature = await admin.signMessage(challenge.message);
   const { body: session } = await api.post('/api/v1/auth/verify').send({ address: admin.address, signature }).expect(200);
@@ -30,6 +31,12 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const { body: pending } = await reserve(input, key).expect(201);
   assert.deepEqual((await reserve(input, key)).body, pending);
   assert.equal(pending.status, 'pending');
+  const profileUrl = '/api/v1/admin/owners/' + admin.address.toLowerCase();
+  await api.get(profileUrl).expect(401);
+  const { body: identity } = await api.get(profileUrl).set('Authorization', auth).expect(200);
+  assert.deepEqual(identity.profile, { firstName: 'Camille', lastName: 'Exemple' });
+  await reserve({ ...input, registrationNumber: 'DEMO999', ownerProfile: { ...ownerProfile, lastName: 'Différent' } }).expect(409);
+  assert.deepEqual((await api.get(profileUrl).set('Authorization', auth)).body, identity);
   await reserve({ ...input, registrationNumber: '230-tun 2384' }).expect(409);
   await lookup(input.registrationNumber).expect(404);
   const row = db.prepare('SELECT * FROM VEHICLES WHERE vehicle_id=?').get(pending.vehicleId);
@@ -41,7 +48,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const otherTx = await registry.authorizeGarage(garage.address);
   await otherTx.wait();
   await confirm(pending, otherTx.hash).expect(422);
-  const receipt = await (await registry.registerVehicle(pending.vehicleId, pending.plateCommitment)).wait();
+  const receipt = await (await registry.registerVehicle(pending.vehicleId, pending.plateCommitment, admin.address)).wait();
   assert.equal((await registry.getVehicleInfo(pending.vehicleId)).plateCommitment, pending.plateCommitment);
   const { body: saved } = await confirm(pending, receipt.hash).expect(200);
   assert.equal(saved.public_id, row.public_id);
@@ -60,7 +67,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   db.prepare('UPDATE VEHICLES SET registration_lookup_hash=? WHERE vehicle_id=?').run(lookupHash('AB123CD'),pending.vehicleId);
   await lookup('AB123CD').expect(409);
   const wrong = (await reserve({ ...input, registrationNumber: 'AB-124-CD' }).expect(201)).body;
-  const wrongTx = await registry.registerVehicle(wrong.vehicleId, keccak256(ZeroHash));
+  const wrongTx = await registry.registerVehicle(wrong.vehicleId, keccak256(ZeroHash), admin.address);
   await wrongTx.wait();
   await confirm(wrong, wrongTx.hash).expect(422);
   db.prepare("UPDATE VEHICLES SET status='confirmed' WHERE vehicle_id=?").run(wrong.vehicleId);
@@ -68,7 +75,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   const { body: expired } = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
   db.prepare('UPDATE VEHICLES SET expires_at=unixepoch()-100 WHERE vehicle_id=?').run(expired.vehicleId);
   await confirm(expired, ZeroHash).expect(410);
-  const late = await registry.registerVehicle(expired.vehicleId, expired.plateCommitment);
+  const late = await registry.registerVehicle(expired.vehicleId, expired.plateCommitment, admin.address);
   await late.wait();
   await confirm(expired, late.hash).expect(410);
   const renewed = await reserve({ ...input, registrationNumber:'AUTRE123' }).expect(201);
@@ -76,7 +83,7 @@ test('réservation, preuve réelle, reprise et intégrité de la correspondance'
   assert.notEqual(renewed.body.reservationId, expired.reservationId);
   await confirm(renewed.body, late.hash).expect(200);
   const orphan = (await reserve({ ...input, registrationNumber: 'INDEX-123' }).expect(201)).body;
-  await (await registry.registerVehicle(orphan.vehicleId, orphan.plateCommitment)).wait();
+  await (await registry.registerVehicle(orphan.vehicleId, orphan.plateCommitment, admin.address)).wait();
   const { startBlockchainListener, stopBlockchainListener } = await import('../services/blockchainListener.js');
   await startBlockchainListener();
   try {

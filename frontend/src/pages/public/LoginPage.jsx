@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { HARDHAT_CHAIN_ID } from '../../services/walletService.js'
 import './LoginPage.css'
 
-const destinations = { ADMIN: '/admin', GARAGE: '/garage', USER: '/search' }
+const destinations = { ADMIN: '/admin', GARAGE: '/garage', OWNER: '/owner', USER: '/search' }
 
 export default function LoginPage() {
   const { user, busy, error, signIn, signOut } = useAuth()
@@ -44,6 +44,8 @@ export default function LoginPage() {
           </dl>
           {user ? <>
             <Link className="wallet-login-connect" to={destinations[user.role]}>Accéder à mon espace</Link>
+            {user.ownsVehicle && user.role !== 'OWNER' && <Link to="/owner">Mes véhicules</Link>}
+            {user.authorizedGarage && user.role !== 'GARAGE' && <Link to="/garage">Mon garage</Link>}
             <button className="wallet-login-signout" type="button" onClick={signOut}>Se déconnecter</button>
           </> : <button className="wallet-login-connect" type="button" onClick={connect} disabled={busy}>
             {busy ? <LoaderCircle className="wallet-login-spinner" size={19} aria-hidden="true" /> : <Wallet size={19} aria-hidden="true" />}

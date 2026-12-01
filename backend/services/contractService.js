@@ -66,11 +66,15 @@ export function getWalletPermissions(address) {
   return read(async (contract, provider) => {
     const block = await provider.getBlockNumber();
     const at = { blockTag: block };
-    const [admin, authorizedGarage] = await Promise.all([
-      contract.admin(at), contract.authorizedGarages(getAddress(address), at),
+    const [admin, authorizedGarage, vehicles] = await Promise.all([
+      contract.admin(at), contract.authorizedGarages(getAddress(address), at), contract.getOwnedVehicles(address, at),
     ]);
-    return { admin, authorizedGarage, contractAddress: contract.target, block };
+    return { admin, authorizedGarage, ownsVehicle: vehicles.length > 0, contractAddress: contract.target, block };
   });
+}
+
+export function hasVehiclePermission(vehicleId, garage) {
+  return read(contract => contract.isGarageAuthorizedForVehicle(vehicleId, garage));
 }
 
 export function registrationProof(transactionHash, vehicleId, commitment, admin) {
@@ -109,8 +113,14 @@ export async function isAuthorizedGarage(address) {
   return (await getGarageAuthorization(address)).authorized;
 }
 
-export function getVehicleInfo(vehicleId) {
-  return read(async contract => jsonFields(await contract.getVehicleInfo(vehicleId)));
+export function getVehicleInfo(vehicleId, address = registryAddress) {
+  return read(async (contract, provider) => {
+    if (getAddress(address) === contract.target) return jsonFields(await contract.getVehicleInfo(vehicleId));
+    const archives = (process.env.PLATE_REGISTRY_ARCHIVES ?? '').toLowerCase().split(',').map(value => value.trim());
+    if (!archives.includes(address.toLowerCase())) throw new HttpError(409, 'Registre du passeport incompatible.');
+    const archive = new Contract(address, ['function getVehicleInfo(bytes32) view returns(bool exists,uint256 lastMileage,uint256 recordCount,bytes32 plateCommitment)'], provider);
+    return jsonFields(await archive.getVehicleInfo(vehicleId));
+  });
 }
 
 export function getMaintenanceRecord(vehicleId, index) {

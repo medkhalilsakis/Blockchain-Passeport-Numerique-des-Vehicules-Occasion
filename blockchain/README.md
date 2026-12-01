@@ -1,4 +1,8 @@
-# Sample Hardhat 3 Project (`mocha` and `ethers`)
+# Registre AutoTrust
+
+Le contrat métier est `contracts/VehicleRegistry.sol`. Voir [le guide des propriétaires](../docs/06-registre-proprietaires.md) pour déployer et tester la version actuelle.
+
+## Sample Hardhat 3 Project (`mocha` and `ethers`)
 
 This project showcases a Hardhat 3 project using `mocha` for tests and the `ethers` library for Ethereum interactions.
 

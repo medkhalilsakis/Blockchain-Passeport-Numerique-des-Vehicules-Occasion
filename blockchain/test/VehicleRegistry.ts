@@ -12,17 +12,17 @@ describe("VehicleRegistry", function () {
     ));
 
     it("rejects empty and reused commitments and non-admin registrations", async function () {
-        const {registry, garageA} = await networkHelpers.loadFixture(deployFixture);
+        const {registry, garageA, owner} = await networkHelpers.loadFixture(deployFixture);
         const second = ethers.id("second");
-        await expect(registry.registerVehicle(second, ethers.ZeroHash)).to.be.revertedWith("Invalid plate commitment");
-        await expect(registry.registerVehicle(second, commitment)).to.be.revertedWith("Plate commitment already used");
-        await expect(registry.connect(garageA).registerVehicle(second, ethers.id("other"))).to.be.revertedWith("Only admin can execute this function");
+        await expect(registry.registerVehicle(second, ethers.ZeroHash, owner.address)).to.be.revertedWith("Invalid plate commitment");
+        await expect(registry.registerVehicle(second, commitment, owner.address)).to.be.revertedWith("Plate commitment already used");
+        await expect(registry.connect(garageA).registerVehicle(second, ethers.id("other"), owner.address)).to.be.revertedWith("Only admin can execute this function");
     });
 
     // Préparation des comptes et du contrat
     async function deployFixture() {
 
-        const [admin, garageA, garageB] =
+        const [admin, garageA, garageB, owner, otherOwner, buyer] =
             await ethers.getSigners();
 
         const registry =
@@ -35,14 +35,15 @@ describe("VehicleRegistry", function () {
         const detailsHash = ethers.id("INVOICE-001");
 
         // Enregistrement du véhicule par l'administrateur
-        await registry.registerVehicle(vehicleId, commitment);
+        await registry.registerVehicle(vehicleId, commitment, owner.address);
 
         // Autorisation du Garage A
         await registry.authorizeGarage(garageA.address);
+        await registry.connect(owner).authorizeGarageForVehicle(vehicleId, garageA.address);
 
         return {
             registry,
-            admin,
+            admin, owner, otherOwner, buyer,
             garageA,
             garageB,
             vehicleId,
@@ -63,6 +64,48 @@ describe("VehicleRegistry", function () {
     });
 
     // ===================================
+    it("binds vehicles to valid owners and separates owner, buyer and garage rights", async function () {
+        const { registry, owner, buyer, otherOwner, vehicleId, garageA, garageB, detailsHash } = await networkHelpers.loadFixture(deployFixture);
+        const second = ethers.id("B");
+        await expect(registry.registerVehicle(second, second, ethers.ZeroAddress)).to.be.revertedWith("Invalid owner");
+        await registry.registerVehicle(second, second, otherOwner.address);
+        expect(await registry.getVehicleOwner(vehicleId)).to.equal(owner.address);
+        expect(await registry.getOwnedVehicles(owner.address)).to.deep.equal([vehicleId]);
+        for (const outsider of [buyer, otherOwner]) {
+            await expect(registry.connect(outsider).authorizeGarageForVehicle(vehicleId, garageA.address)).to.be.revertedWith("Only vehicle owner");
+        }
+        await expect(registry.connect(owner).authorizeGarageForVehicle(vehicleId, garageB.address)).to.be.revertedWith("Garage not authorized");
+        await expect(registry.connect(owner).addMaintenance(vehicleId, 1, 0, detailsHash)).to.be.revertedWith("Garage not authorized");
+        await expect(registry.connect(garageA).addMaintenance(second, 1, 0, detailsHash)).to.be.revertedWith("Garage lacks vehicle permission");
+    });
+
+    it("isolates individual revocations and invalidates all permissions across reapproval", async function () {
+        const { registry, owner, vehicleId, garageA, detailsHash } = await networkHelpers.loadFixture(deployFixture);
+        const second = ethers.id("B");
+        const garage = garageA.address;
+        await registry.registerVehicle(second, second, owner.address);
+        const permissions = registry.connect(owner);
+        await expect(permissions.authorizeGarageForVehicle(second, garage)).to.emit(registry, "VehicleGarageAuthorized").withArgs(second, garage);
+        const worker = registry.connect(garageA);
+        await worker.addMaintenance(vehicleId, 5, 0, detailsHash);
+        await expect(permissions.revokeGarageForVehicle(vehicleId, garage)).to.emit(registry, "VehicleGarageRevoked").withArgs(vehicleId, garage);
+        await expect(worker.addMaintenance(vehicleId, 6, 0, detailsHash)).to.be.revertedWith("Garage lacks vehicle permission");
+        await worker.addMaintenance(second, 6, 0, detailsHash);
+        await permissions.authorizeGarageForVehicle(vehicleId, garage);
+        await registry.revokeGarage(garage);
+        for (const id of [vehicleId, second]) {
+            await expect(worker.addMaintenance(id, 7, 0, detailsHash)).to.be.revertedWith("Garage not authorized");
+        }
+        await registry.authorizeGarage(garage);
+        for (const id of [vehicleId, second]) {
+            expect(await registry.isGarageAuthorizedForVehicle(id, garage)).to.equal(false);
+            await expect(worker.addMaintenance(id, 7, 0, detailsHash)).to.be.revertedWith("Garage lacks vehicle permission");
+        }
+        expect((await registry.getMaintenanceRecord(vehicleId, 0)).mileage).to.equal(5n);
+        await permissions.authorizeGarageForVehicle(second, garage);
+        await worker.addMaintenance(second, 7, 0, detailsHash);
+    });
+
     // TEST 1 : ADMINISTRATEUR
     // ===================================
 
@@ -102,7 +145,7 @@ describe("VehicleRegistry", function () {
             await networkHelpers.loadFixture(deployFixture);
 
         await expect(
-            registry.registerVehicle(vehicleId, commitment)
+            registry.registerVehicle(vehicleId, commitment, await registry.admin())
         ).to.be.revertedWith("Vehicle already exists");
     });
 

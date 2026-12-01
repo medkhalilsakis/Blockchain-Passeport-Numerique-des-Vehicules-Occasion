@@ -28,46 +28,18 @@ Sur le marché de l'occasion, le trucage du compteur et les historiques d'entret
 
 ---
 
-## 👤 Rôles et permissions
+## Rôles et permissions
 
-| Rôle | Droits |
+| Acteur | Droits dans VehicleRegistry |
 |---|---|
-| **Administrateur** (autorité de contrôle) | Accréditer ou retirer un garage |
-| **Garage accrédité** | Ajouter une intervention sur un véhicule dont le propriétaire l'a autorisé |
-| **Propriétaire** | Enregistrer son véhicule, autoriser/révoquer un garage, proposer un transfert |
-| **Acheteur / vérificateur** | Consulter l'historique (lecture publique) et accepter un transfert |
+| Administrateur | Enregistrer un véhicule avec l’adresse de son propriétaire, agréer ou révoquer un garage. |
+| Propriétaire | Consulter ses véhicules, choisir les garages agréés habilités à intervenir sur chacun. |
+| Garage | Déclarer un entretien avec son propre portefeuille lorsque les deux autorisations sont actives. |
+| Acheteur | Rechercher un passeport, lire son historique et vérifier un justificatif. |
 
----
+Le véhicule possède un identifiant aléatoire et un engagement cryptographique de matricule. Le registre vérifie le kilométrage et conserve l’empreinte du justificatif. Chaque révocation globale invalide les permissions individuelles précédentes de ce garage.
 
-## ⚙️ Logique métier
-
-- **Identifiant du véhicule** : hash (keccak256) du numéro de châssis (VIN). Aucune donnée personnelle n'est stockée.
-- **Règle anti-fraude** : le kilométrage enregistré doit être **supérieur ou égal** au précédent, sinon la transaction est rejetée.
-- **Autorisation du propriétaire** : un garage ne peut intervenir que s'il a été autorisé.
-- **Alerte d'anomalie** : un écart suspect (ex. plus de 100 000 km en un mois) déclenche l'événement `AnomalieDetectee`.
-- **Transfert en deux étapes** : le vendeur propose, l'acheteur accepte.
-- **Score de confiance** : calculé selon le nombre d'interventions et de garages distincts.
-
-### Fonctions principales du contrat `PasseportVehicule`
-
-| Fonction | Acteur | Description |
-|---|---|---|
-| `accrediterGarage(adresse)` | Admin | Accrédite un garage |
-| `retirerGarage(adresse)` | Admin | Retire l'accréditation |
-| `enregistrerVehicule(hashVIN, km)` | Propriétaire | Enregistre un véhicule |
-| `autoriserGarage(hashVIN, garage)` | Propriétaire | Autorise un garage à intervenir |
-| `revoquerAutorisation(hashVIN, garage)` | Propriétaire | Retire l'autorisation |
-| `ajouterIntervention(hashVIN, km, type, hashFacture)` | Garage | Ajoute une intervention |
-| `proposerTransfert(hashVIN, acheteur)` | Propriétaire | Propose la vente |
-| `accepterTransfert(hashVIN)` | Acheteur | Accepte et devient propriétaire |
-| `getHistorique(hashVIN)` | Public | Lit les interventions |
-| `scoreConfiance(hashVIN)` | Public | Retourne le score de confiance |
-
-### Événements
-
-`GarageAccredite`, `GarageRetire`, `VehiculeEnregistre`, `InterventionAjoutee`, `TransfertPropose`, `ProprieteTransferee`, `AnomalieDetectee`
-
----
+Consulter [le guide du registre avec propriétaires](docs/06-registre-proprietaires.md) pour les fonctions Solidity, le parcours de démonstration et la migration des registres précédents.
 
 ## 🏗️ Architecture
 
@@ -79,14 +51,14 @@ Sur le marché de l'occasion, le trucage du compteur et les historiques d'entret
 └──────────────┘                              ▼
                                    ┌────────────────────┐
                                    │ Smart contract     │
-                                   │ PasseportVehicule  │
+                                   │ VehicleRegistry    │
                                    │ (Hardhat local)    │
                                    └────────────────────┘
 ```
 
 | Stockage | Données |
 |---|---|
-| **Sur chaîne** | hash du VIN, propriétaire, interventions (date, km, type, hash de facture, garage), statut des garages |
+| **Sur chaîne** | identifiant du véhicule, engagement de matricule, adresse du propriétaire, interventions (date, km, type, hash de facture, garage), statut des garages |
 | **Hors chaîne** | factures PDF et photos (seul leur hash est enregistré) |
 
 ---
@@ -124,28 +96,15 @@ Laissez ce terminal ouvert. Le RPC écoute sur `http://127.0.0.1:8545` et le cha
 
 ### 3. Terminal 2 — Déployer VehicleRegistry avec Ignition
 
-Si le registre est déjà déployé sur le nœud en cours, reprenez son adresse et passez à l’étape 4. Pour un premier déploiement, ouvrez le projet Hardhat et compilez le contrat :
+Pour passer d’un registre existant à la version avec propriétaires, suivre [la procédure de conservation des passeports et des agréments](docs/06-registre-proprietaires.md). Pour une démonstration neuve, exécuter les commandes suivantes à la racine du dépôt, avec le nœud local en cours d’exécution.
 
 ```powershell
 cd blockchain
-npx hardhat compile
+npx hardhat build
+npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost --deployment-id owners-local-01
 ```
 
-La commande standard utilise le journal `chain-31337`. Sur un **nœud neuf** avec le journal d’une ancienne instance dans le dépôt, choisissez directement la variante avec `--deployment-id` ci-dessous pour conserver cet historique.
-
-```powershell
-npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost
-```
-
-Ignition affiche l’adresse publique de `VehicleRegistryModule#VehicleRegistry` et la consigne par défaut dans `blockchain/ignition/deployments/chain-31337/deployed_addresses.json`. Notez l’adresse affichée pour configurer les deux applications.
-
-**Variante pour un nouveau journal.** Choisissez un identifiant encore inutilisé sur ce poste :
-
-```powershell
-npx hardhat ignition deploy ignition/modules/VehicleRegistry.ts --network localhost --deployment-id demo-locale-01
-```
-
-L’adresse de cette variante se trouve dans `blockchain/ignition/deployments/demo-locale-01/deployed_addresses.json`.
+Choisir un identifiant de déploiement disponible. Ignition affiche l’adresse de `VehicleRegistryOwnersModule#VehicleRegistry` à reporter dans la configuration.
 
 ### 4. Relier l’API et le frontend au même contrat
 
@@ -220,11 +179,11 @@ Invoke-RestMethod "$api/vehicles/lookup?registrationNumber=$([uri]::EscapeDataSt
 
 | # | Scénario | Résultat attendu |
 |---|---|---|
-| 1 | Le garage accrédité et autorisé ajoute une vidange à 85 000 km, l'acheteur consulte l'historique | ✅ Succès, événement `InterventionAjoutee` |
-| 2 | Le même garage enregistre 60 000 km | ❌ Rejet : kilométrage inférieur |
-| 3 | Un garage non accrédité ou non autorisé ajoute une intervention | ❌ Rejet : accès non autorisé |
-| 4 | Un compte quelconque tente de transférer un véhicule qui n'est pas le sien | ❌ Rejet : non propriétaire |
-| 5 | Un saut de plus de 100 000 km en un mois | ⚠️ Événement `AnomalieDetectee` |
+| 1 | Le propriétaire autorise un garage agréé pour sa voiture | Événement `VehicleGarageAuthorized` |
+| 2 | Ce garage consigne une vidange à 85 000 km | Événement `MaintenanceAdded` visible dans le passeport |
+| 3 | Le même garage saisit ensuite 60 000 km | Transaction refusée |
+| 4 | Le propriétaire révoque le garage | Interventions futures refusées sur ce véhicule |
+| 5 | L’administrateur révoque puis agrée à nouveau le garage | Chaque propriétaire doit accorder une nouvelle permission |
 
 ---
 
@@ -237,7 +196,7 @@ Les tests Hardhat couvrent :
 - l'ajout d'une intervention valide ;
 - le rejet d'un kilométrage décroissant ;
 - le rejet d'un garage non accrédité ou non autorisé ;
-- le transfert de propriété en deux étapes ;
+- la révocation individuelle et la péremption des permissions après réagrément ;
 - l'émission des événements.
 
 ```bash
@@ -250,7 +209,7 @@ npx hardhat test
 
 - Uniquement des **comptes et fonds de test**.
 - **Aucune clé privée ni phrase de récupération** n'est publiée dans le dépôt (les clés du nœud Hardhat sont publiques et sans valeur réelle).
-- **Aucune donnée personnelle réelle** n'est écrite sur la blockchain : uniquement des hash.
+- **Aucune donnée personnelle réelle** n'est écrite sur la blockchain : comptes de test, identifiants fictifs, kilométrages de démonstration et empreintes de justificatifs.
 - Le fichier `.env` (s'il existe) est listé dans `.gitignore`.
 
 ---
@@ -260,7 +219,6 @@ npx hardhat test
 - **Problème de l'oracle** : la blockchain garantit qu'une donnée ne peut plus être modifiée, pas qu'elle était exacte au départ. Un garage malhonnête peut saisir un faux kilométrage.
 - La confiance repose sur **l'accréditation des garages** par l'autorité (point de confiance résiduel).
 - La perte de la clé privée d'un propriétaire bloque la gestion du véhicule (pas de récupération prévue).
-- Le seuil d'anomalie est fixe et simplifié.
 - Les factures hors chaîne ne sont pas stockées de façon décentralisée dans ce prototype.
 
 ### Pistes d'amélioration

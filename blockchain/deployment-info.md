@@ -1,5 +1,7 @@
 # AutoTrust - Informations de déploiement
 
+Les adresses ci-dessous documentent les anciens registres. Le déploiement avec propriétaires utilise un journal distinct. Voir [le guide de migration](../docs/06-registre-proprietaires.md).
+
 ## Réseau
 Hardhat Local
 

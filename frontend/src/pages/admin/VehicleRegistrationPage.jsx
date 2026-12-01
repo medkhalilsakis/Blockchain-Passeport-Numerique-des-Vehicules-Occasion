@@ -1,14 +1,17 @@
+import { isAddress, ZeroAddress } from 'ethers'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { CarFront, Check, CircleAlert, FileCheck2, Fingerprint, LoaderCircle, Plus, ShieldCheck, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { registrationState, startAnotherVehicle, submitVehicle, subscribeRegistration } from '../../services/vehicleRegistration.js'
 import { normalizeRegistrationNumber } from '../../../../shared/registrationNumber.mjs'
+import OwnerFields from './OwnerFields.jsx'
 import './VehicleRegistrationPage.css'
 
 const vin = /\b(?=[A-HJ-NPR-Z\d]{0,16}\d)[A-HJ-NPR-Z\d]{17}\b/i
 
 function validate(data, maxYear) {
   const errors = {}
+  if (!isAddress(data.owner) || data.owner === ZeroAddress) errors.owner = 'Indiquez une adresse Ethereum valide et non nulle.'
   try { normalizeRegistrationNumber(data.registrationNumber) } catch (error) { errors.registrationNumber = error.message }
   for (const field of ['brand', 'model']) {
     if (!data[field]) errors[field] = field === 'brand' ? 'Indiquez la marque.' : 'Indiquez le modèle.'
@@ -59,15 +62,18 @@ export default function VehicleRegistrationPage() {
     }
     const fields = new FormData(event.currentTarget)
     const metadata = {
+      owner: fields.get('owner').trim(),
       registrationNumber: fields.get('registrationNumber').trim(),
       brand: fields.get('brand').trim(), model: fields.get('model').trim(),
       year: Number(fields.get('year')), additionalInfo: fields.get('additionalInfo').trim() || null,
     }
     const problems = validate(metadata, maxYear)
+    const ownerProfile = { address: metadata.owner, firstName: fields.get('firstName')?.trim(), lastName: fields.get('lastName')?.trim() }
+    if (!ownerProfile.firstName || !ownerProfile.lastName) problems.owner = 'Vérifiez l’adresse et complétez le prénom et le nom du propriétaire.'
     setErrors(problems)
     const first = Object.keys(problems)[0]
     if (first) { form.current.elements.namedItem(first).focus(); return }
-    void submitVehicle(key, user.address, metadata)
+    void submitVehicle(key, user.address, metadata, ownerProfile)
   }
 
   function field(name) {
@@ -95,6 +101,7 @@ export default function VehicleRegistrationPage() {
           <h2 id="vr-form-title">Fiche du véhicule</h2></div>
         <form ref={form} onSubmit={submit} noValidate key={record?.reservationId || 'entry'}>
           <fieldset disabled={locked}>
+            <OwnerFields initialAddress={record?.owner ?? ''} error={message('owner')} />
             <label>Matricule<input {...field('registrationNumber')} required maxLength={64} placeholder="Exemple : 230TUN2384" />{message('registrationNumber')}</label>
             <label>Marque<input {...field('brand')} required maxLength={160} />{message('brand')}</label>
             <label>Modèle<input {...field('model')} required maxLength={160} />{message('model')}</label>

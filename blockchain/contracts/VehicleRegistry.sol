@@ -27,6 +27,7 @@ contract VehicleRegistry {
 
     struct Vehicle {
         bool exists;
+        address owner;
         uint256 lastMileage;
         uint256 recordCount;
         bytes32 plateCommitment;
@@ -51,9 +52,19 @@ contract VehicleRegistry {
         bytes32 => MaintenanceRecord[]
     ) private maintenanceRecords;
 
+    mapping(address => bytes32[]) private ownedVehicles;
+    mapping(bytes32 => mapping(address => bool)) private vehicleGaragePermissions;
+    mapping(address => uint256) private garageEpoch;
+    mapping(bytes32 => mapping(address => uint256)) private permissionEpoch;
+
+    // Les révocations globales invalident les permissions de toutes les époques précédentes.
+
     // ==========================================
     // 4. EVENTS
     // ==========================================
+
+    event VehicleGarageAuthorized(bytes32 indexed vehicleId, address indexed garage);
+    event VehicleGarageRevoked(bytes32 indexed vehicleId, address indexed garage);
 
     event VehicleRegistered(
         bytes32 indexed vehicleId,
@@ -124,7 +135,8 @@ contract VehicleRegistry {
 
     function registerVehicle(
         bytes32 vehicleId,
-        bytes32 plateCommitment
+        bytes32 plateCommitment,
+        address owner
     ) external onlyAdmin {
 
         require(
@@ -139,10 +151,13 @@ contract VehicleRegistry {
 
         require(plateCommitment != bytes32(0), "Invalid plate commitment");
         require(!usedPlateCommitments[plateCommitment], "Plate commitment already used");
+        require(owner != address(0), "Invalid owner");
+        ownedVehicles[owner].push(vehicleId);
         usedPlateCommitments[plateCommitment] = true;
 
         vehicles[vehicleId] = Vehicle({
             exists: true,
+            owner: owner,
             lastMileage: 0,
             recordCount: 0,
             plateCommitment: plateCommitment
@@ -193,13 +208,48 @@ contract VehicleRegistry {
         );
 
         authorizedGarages[garage] = false;
+        garageEpoch[garage]++;
 
         emit GarageRevoked(garage);
     }
 
     // ==========================================
-    // 10. ADD MAINTENANCE
+    // 10. VEHICLE PERMISSIONS AND MAINTENANCE
     // ==========================================
+
+    modifier onlyVehicleOwner(bytes32 vehicleId) {
+        require(vehicles[vehicleId].exists, "Vehicle does not exist");
+        require(vehicles[vehicleId].owner == msg.sender, "Only vehicle owner");
+        _;
+    }
+
+    function getVehicleOwner(bytes32 vehicleId) external view returns (address) {
+        require(vehicles[vehicleId].exists, "Vehicle does not exist");
+        return vehicles[vehicleId].owner;
+    }
+
+    function getOwnedVehicles(address owner) external view returns (bytes32[] memory) {
+        return ownedVehicles[owner];
+    }
+
+    function isGarageAuthorizedForVehicle(bytes32 vehicleId, address garage) public view returns (bool) {
+        return authorizedGarages[garage] && vehicleGaragePermissions[vehicleId][garage]
+            && permissionEpoch[vehicleId][garage] == garageEpoch[garage];
+    }
+
+    function authorizeGarageForVehicle(bytes32 vehicleId, address garage) external onlyVehicleOwner(vehicleId) {
+        require(authorizedGarages[garage], "Garage not authorized");
+        require(!isGarageAuthorizedForVehicle(vehicleId, garage), "Permission already granted");
+        vehicleGaragePermissions[vehicleId][garage] = true;
+        permissionEpoch[vehicleId][garage] = garageEpoch[garage];
+        emit VehicleGarageAuthorized(vehicleId, garage);
+    }
+
+    function revokeGarageForVehicle(bytes32 vehicleId, address garage) external onlyVehicleOwner(vehicleId) {
+        require(isGarageAuthorizedForVehicle(vehicleId, garage), "No active permission");
+        delete vehicleGaragePermissions[vehicleId][garage];
+        emit VehicleGarageRevoked(vehicleId, garage);
+    }
 
     function addMaintenance(
         bytes32 vehicleId,
@@ -209,6 +259,7 @@ contract VehicleRegistry {
     ) external onlyAuthorizedGarage {
 
         Vehicle storage vehicle = vehicles[vehicleId];
+        require(isGarageAuthorizedForVehicle(vehicleId, msg.sender), "Garage lacks vehicle permission");
 
         require(
             vehicle.exists,

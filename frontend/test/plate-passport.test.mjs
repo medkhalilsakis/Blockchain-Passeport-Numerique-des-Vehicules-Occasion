@@ -32,16 +32,21 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
           body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }) })
         const response = await reply.json()
         if (response.error) throw Object.assign(new Error(response.error.message), response.error)
+        // Simule un cache MetaMask périmé pour les blocs consultés par numéro.
+        if (method === 'eth_getBlockByNumber' && window.testStaleBlocks && response.result && !params[1]) {
+          return { ...response.result, hash: '0x' + 'ab'.repeat(32) }
+        }
         return response.result
       } }
   }, { rpc, address })
+  const owner = await provider.getSigner(2)
   const operator = await browser.newPage()
   await installWallet(operator, admin.address)
   await operator.goto(origin + '/login')
   await operator.getByRole('button', { name: 'Connecter MetaMask' }).click()
   await operator.waitForURL('**/admin')
   await operator.goto(origin + '/admin/vehicles/new')
-  for (const [name, value] of Object.entries({ registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: '2021' })) {
+  for (const [name, value] of Object.entries({ owner: owner.address, firstName: 'Camille', lastName: 'Exemple', registrationNumber: '230TUN2384', brand: 'Renault', model: 'Clio', year: '2021' })) {
     await operator.locator('[name=' + name + ']').fill(value)
   }
   const confirmUrl = '**/vehicles/reservations/*/confirm'
@@ -54,6 +59,17 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
   assert.equal(await provider.getTransactionCount(admin.address), nonce)
   const row = db.prepare("SELECT * FROM VEHICLES WHERE status='confirmed'").get()
   assert.ok(row)
+  await operator.getByRole('button', { name: 'Enregistrer un autre véhicule' }).click()
+  await operator.getByLabel('Adresse Ethereum du propriétaire').fill(owner.address)
+  await operator.getByText('Fiche existante · coordonnées en lecture seule.').waitFor()
+  for (const [name, expected] of [['firstName','Camille'],['lastName','Exemple']]) {
+    const field = operator.locator('[name=' + name + ']')
+    assert.equal(await field.inputValue(), expected)
+    assert.equal(await field.isEditable(), false)
+  }
+  await operator.getByLabel('Adresse Ethereum du propriétaire').fill(garage.address)
+  await operator.getByText('Nouveau propriétaire · renseignez ses coordonnées.').waitFor()
+  assert.equal(await operator.getByLabel('Prénom', { exact: true }).inputValue(), '')
   await operator.getByRole('link', { name: 'Tableau de bord', exact: true }).click()
   await operator.getByRole('link', { name: 'Consulter les véhicules' }).click()
   await operator.waitForURL('**/admin/vehicles')
@@ -80,6 +96,34 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
   await table.getByRole('link', { name: 'Ouvrir le passeport de Renault Clio' }).click()
   await operator.waitForURL('**/vehicle/' + row.public_id)
   await (await registry.authorizeGarage(garage.address)).wait()
+  const holder = await browser.newPage()
+  await installWallet(holder, owner.address)
+  await holder.goto(origin + '/login')
+  await holder.getByRole('button', { name: 'Connecter MetaMask' }).click()
+  await holder.waitForURL('**/owner')
+  const details = holder.getByRole('region', { name: 'Mes informations personnelles' })
+  await details.getByText('Camille', { exact: true }).waitFor()
+  await details.getByText('Exemple', { exact: true }).waitFor()
+  await holder.getByRole('link', { name: 'Mes véhicules (1)', exact: true }).click()
+  await holder.getByRole('link', { name: 'Historique et autorisations' }).click()
+  const grant = holder.getByRole('button', { name: 'Autoriser', exact: true })
+  await holder.evaluate(() => {
+    const send = window.ethereum.request.bind(window.ethereum)
+    window.ethereum.request = args => {
+      if (args.method === 'eth_sendTransaction') {
+        window.ethereum.request = send
+        throw Object.assign(new Error('User rejected'), { code: 4001 })
+      }
+      return send(args)
+    }
+  })
+  await holder.evaluate(() => { window.testStaleBlocks = true })
+  await grant.click()
+  await holder.getByText('Demande refusée dans MetaMask.').waitFor()
+  assert.equal(await registry.isGarageAuthorizedForVehicle(row.vehicle_id, garage.address), false)
+  await holder.evaluate(() => { window.testStaleBlocks = true })
+  await grant.click()
+  await holder.getByText('Autorisation confirmée.', { exact: true }).waitFor()
   const proof = 'Facture de test'
   const documentHash = sha256(toUtf8Bytes(proof))
   const maintenance = await registry.connect(garage).addMaintenance(row.vehicle_id, 12345, 0, documentHash)
@@ -89,6 +133,17 @@ test('réservation signée, reprise, recherche publique et justificatif vérifia
   await workshop.goto(origin + '/login')
   await workshop.getByRole('button', { name: 'Connecter MetaMask' }).click()
   await workshop.waitForURL('**/garage')
+  await workshop.getByRole('link', { name: 'Véhicules autorisés' }).click()
+  await workshop.getByRole('link', { name: 'Ajouter une intervention' }).click()
+  await workshop.getByText(row.vehicle_id, { exact: true }).waitFor()
+  await holder.getByRole('button', { name: 'Révoquer' }).click()
+  await holder.getByText('Révocation confirmée.', { exact: true }).waitFor()
+  await holder.getByRole('heading', { name: 'Historique (1)' }).waitFor()
+  await workshop.goto(origin + '/garage/permissions')
+  await workshop.getByText('Aucun véhicule associé à ce portefeuille.').waitFor()
+  await holder.evaluate(() => { window.testStaleBlocks = true })
+  await grant.click()
+  await holder.getByText('Autorisation confirmée.', { exact: true }).waitFor()
   const job = { garage: garage.address, vehicleId: row.vehicle_id, public_id: row.public_id, documentHash,
     documentId: crypto.randomUUID(), description: proof, mileage: '12345', lastMileage: '0', recordCount: '0',
     maintenanceType: 0, filename: 'preuve.pdf', fromBlock: mined.blockNumber - 1, nonce: maintenance.nonce, logIndex: 0 }

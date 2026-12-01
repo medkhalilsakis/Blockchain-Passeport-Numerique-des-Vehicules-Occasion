@@ -19,13 +19,15 @@ async function registry(provider, signer, historicalAddress) {
   const configured = import.meta.env.VITE_CONTRACT_ADDRESS
   if (!isAddress(configured)) throw new Error('VITE_CONTRACT_ADDRESS doit contenir l’adresse du registre déployé.')
   const legacy = historicalAddress && getAddress(historicalAddress) !== getAddress(configured)
-  if (legacy && (signer || historicalAddress.toLowerCase() !== import.meta.env.VITE_LEGACY_CONTRACT_ADDRESS?.toLowerCase())) throw new Error('Registre historique inconnu.')
+  const firstRegistry = legacy && historicalAddress.toLowerCase() === import.meta.env.VITE_LEGACY_CONTRACT_ADDRESS?.toLowerCase()
+  const archives = (import.meta.env.VITE_PLATE_REGISTRY_ARCHIVES ?? '').toLowerCase().split(',').map(value => value.trim())
+  if (legacy && (signer || (!firstRegistry && !archives.includes(historicalAddress.toLowerCase())))) throw new Error('Registre historique inconnu.')
   const address = getAddress(legacy ? historicalAddress : configured)
   if (Number(BigInt(await provider.send('eth_chainId', []))) !== HARDHAT_CHAIN_ID) {
     throw new Error('Le registre AutoTrust est configuré pour Hardhat Local (31337).')
   }
   if (await provider.getCode(address) === '0x') throw new Error('Aucun contrat déployé à VITE_CONTRACT_ADDRESS.')
-  const abi = legacy ? [
+  const abi = firstRegistry ? [
     ...artifact.abi.filter(entry => !['getVehicleInfo', 'VehicleRegistered'].includes(entry.name)),
     'function getVehicleInfo(bytes32) view returns(bool exists,uint256 lastMileage,uint256 recordCount)',
     'event VehicleRegistered(bytes32 indexed vehicleId,address indexed registeredBy,uint256 timestamp)',
@@ -76,11 +78,29 @@ export function countAuthorizedGarages(blockNumber, signal) {
 }
 
 async function pendingNonce(walletProvider, address) {
-  return withRegistry(async (_contract, rpc) => {
+  return withRegistry(async (contract, rpc) => {
     // Deux instances Hardhat peuvent avoir le même chain ID et la même adresse de contrat.
     const head = await rpc.getBlock('latest')
-    if (!head?.hash || (await walletProvider.getBlock(head.number))?.hash !== head.hash) {
-      throw new Error('MetaMask et AutoTrust consultent deux historiques différents. Vérifiez l’URL du réseau Hardhat Local dans MetaMask.')
+    if (!head?.hash) throw new Error('Le dernier bloc Hardhat est indisponible. Réessayez.')
+    const height = '0x' + head.number.toString(16)
+    // Certains portefeuilles mettent brièvement en cache le bloc demandé par numéro.
+    // Garder le même bloc de référence pendant les nouvelles lectures.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const latest = await walletProvider.send('eth_getBlockByNumber', ['latest', false])
+      const block = latest?.number === height ? latest :
+        await walletProvider.send('eth_getBlockByNumber', [height, false])
+      if (block?.hash === head.hash) break
+      if (attempt === 2) {
+        // Vérifier le bloc canonique directement auprès du RPC du portefeuille.
+        const call = { to: contract.target, data: contract.interface.encodeFunctionData('admin') }
+        const at = { blockHash: head.hash, requireCanonical: true }
+        const reference = await rpc.send('eth_call', [call, at])
+        let proof
+        try { proof = await walletProvider.send('eth_call', [call, at]) } catch { /* Bloc inconnu ou méthode indisponible. */ }
+        if (reference !== '0x' && proof === reference) break
+        throw new Error('Réseau non confirmé au bloc ' + head.number + '. Hardhat : ' + head.hash + ' · MetaMask : ' + (block?.hash ?? 'bloc indisponible') + '. RPC AutoTrust : ' + new URL(import.meta.env.VITE_RPC_URL).origin)
+      }
+      await new Promise(resolve => setTimeout(resolve, 500))
     }
     return rpc.getTransactionCount(address, 'pending')
   })
@@ -182,9 +202,35 @@ export function getPassportEvents(vehicleId, snapshot, signal) {
   }, snapshot.address)
 }
 export const isAuthorizedGarage = address => read('authorizedGarages', address)
+export const getVehicleOwner = id => read('getVehicleOwner', id)
+export const getOwnedVehicles = owner => read('getOwnedVehicles', owner)
+export const hasVehiclePermission = (id, garage) => read('isGarageAuthorizedForVehicle', id, garage)
+export const changeVehiclePermission = (grant, id, garage, owner, callbacks) =>
+  write(grant ? 'authorizeGarageForVehicle' : 'revokeGarageForVehicle', [id, garage], owner, callbacks)
+
+// Les événements donnent les candidats. L’état au même bloc détermine les droits effectifs.
+async function effectiveEntries(filter, field, allowed) {
+  return withRegistry(async (contract, provider) => {
+    const head = await provider.getBlockNumber()
+    const candidates = new Set()
+    for (let from = 0; from <= head; from += 2000) {
+      const logs = await contract.queryFilter(filter(contract), from, Math.min(head, from + 1999))
+      for (const log of logs) candidates.add(log.args[field])
+    }
+    const result = []
+    for (const value of candidates) {
+      if (await allowed(contract, value, { blockTag: head })) result.push(value)
+    }
+    return result
+  })
+}
+export const listApprovedGarages = () => effectiveEntries(c => c.filters.GarageAuthorized(), 'garage',
+  (c, garage, at) => c.authorizedGarages(garage, at))
+export const listGarageVehicles = garage => effectiveEntries(c => c.filters.VehicleGarageAuthorized(null, garage), 'vehicleId',
+  (c, id, at) => c.isGarageAuthorizedForVehicle(id, garage, at))
 export const getAdminAddress = () => read('admin')
-export const registerVehicle = (vehicleId, commitment, admin, onSubmitted, onSignatureRequest) =>
-  write('registerVehicle', [vehicleId, commitment], admin, { onSubmitted, onSignatureRequest })
+export const registerVehicle = (vehicleId, commitment, owner, admin, onSubmitted, onSignatureRequest) =>
+  write('registerVehicle', [vehicleId, commitment, owner], admin, { onSubmitted, onSignatureRequest })
 export function recoverVehicleRegistration(vehicleId, commitment, transactionHash) {
   return withRegistry(async (contract, provider) => {
     const receipt = transactionHash ? await provider.getTransactionReceipt(transactionHash) : null

@@ -5,6 +5,7 @@ import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { getVehicleInfo, registrationProof } from './contractService.js';
 import { decryptSalt, encryptSalt, generatePlateSalt, lookupHash, plateCommitment } from './plateCrypto.js';
+import { storeOwnerProfile } from './ownerProfiles.js';
 import { normalizeRegistrationNumber } from '../../shared/registrationNumber.mjs';
 
 function normalized(value) {
@@ -41,6 +42,7 @@ export function reserveVehicle(input, requestId = randomUUID()) {
   const now = Math.floor(Date.now() / 1000);
   const deadline = now + 30 * 60;
   return db.transaction(() => {
+    if (input.ownerProfile) storeOwnerProfile(db, input.ownerProfile);
     const previous = db.prepare('SELECT * FROM VEHICLES WHERE registration_lookup_hash=?').get(digest);
     const owner = db.prepare('SELECT vehicle_id FROM VEHICLES WHERE reservation_id=?').get(requestId);
     if (owner && owner.vehicle_id !== previous?.vehicle_id) throw new HttpError(409, 'Référence de réservation déjà utilisée.');
@@ -91,12 +93,11 @@ export async function confirmReservation(reservationId, transactionHash, admin) 
 }
 
 async function verifyMapped(row, plate) {
-  if (row.registry_address?.toLowerCase() !== registryAddress?.toLowerCase()) throw new HttpError(409, 'Registre du passeport incompatible.');
   const salt = decryptSalt(row.plate_salt, binding(row));
   const expected = plate === undefined ? row.plate_commitment : plateCommitment(plate, salt);
   if (expected !== row.plate_commitment) throw new HttpError(409, 'La preuve de la matricule est incohérente.');
   let info;
-  try { info = await getVehicleInfo(row.vehicle_id); }
+  try { info = await getVehicleInfo(row.vehicle_id, row.registry_address); }
   catch (error) {
     if (error.status === 404) throw new HttpError(409, 'La blockchain ne confirme pas ce passeport.');
     throw error;

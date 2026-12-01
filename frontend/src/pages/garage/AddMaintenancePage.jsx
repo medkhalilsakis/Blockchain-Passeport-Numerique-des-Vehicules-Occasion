@@ -1,7 +1,7 @@
 import api from '../../services/api.js'
 import { lookupPlate } from '../../services/plateLookup.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, CarFront, Check, CheckCircle2, CircleAlert, FileText, Gauge, LoaderCircle, RefreshCw, Upload, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { eventId, getGarageHistory } from '../../services/garageMaintenance.js'
@@ -81,6 +81,8 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const key = `autotrust.maintenance.${user.chainId}.${import.meta.env.VITE_CONTRACT_ADDRESS}.${user.address}`
   const { job, busy, error: actionError } = useSyncExternalStore(subscribeSubmission, () => submissionState(key))
   const [step, setStep] = useState(1)
+  const [params] = useSearchParams()
+  const selected = params.get('vehicle')
   const [id, setId] = useState('')
   const [vehicle, setVehicle] = useState(null)
   const [work, setWork] = useState(emptyWork)
@@ -92,7 +94,7 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
   const [initialJob] = useState(job)
   const initialHash = initialJob?.submittedHash ?? initialJob?.transactionHash
   const active = job ? (job.transactionHash ? 5 : 4) : step
-  const blocked = user.role !== 'GARAGE' || authorization !== 'authorized' || Boolean(busy) || checking || readingFile
+  const blocked = !user.authorizedGarage || authorization !== 'authorized' || Boolean(busy) || checking || readingFile
 
   useEffect(() => () => { fileVersion.current++ }, [])
   useEffect(() => () => { if (proof) URL.revokeObjectURL(proof.url) }, [proof])
@@ -130,8 +132,9 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
     try {
       if (active === 1) {
         setChecking(true)
-        const found = await lookupPlate(id)
+        const found = selected ? await api.get('/vehicles/' + encodeURIComponent(selected)).then(r => r.data) : await lookupPlate(id)
         const { data } = await api.get('/vehicles/public/' + found.public_id)
+        if (data.contractAddress?.toLowerCase() !== import.meta.env.VITE_CONTRACT_ADDRESS?.toLowerCase()) throw new Error('Ce passeport appartient à un registre historique.')
         const snapshot = await checkVehicle(user.address, data.vehicleId)
         setVehicle({ ...snapshot, public_id: found.public_id }); setStep(2)
       } else if (active === 2) {
@@ -181,7 +184,8 @@ export default function AddMaintenancePage({ authorization, error: accessError, 
       <h2>{['Vérifier le passeport', 'Détails de l’intervention', 'Justificatif de l’entretien', 'Valider l’intervention', 'Suivi de l’intervention'][active - 1]}</h2>
       <form onSubmit={next} noValidate>
         <fieldset disabled={blocked}>
-          {active === 1 && <label>Matricule du véhicule
+          {active === 1 && selected && <p>Véhicule sélectionné <code>{selected}</code></p>}
+          {active === 1 && !selected && <label>Matricule du véhicule
             <input name="registrationNumber" required value={id} onChange={event => { setId(event.target.value); setVehicle(null); setProof(null); setError('') }} maxLength={64} placeholder="Exemple : 230TUN2384" spellCheck={false} />
             <small>Les espaces et les tirets sont acceptés.</small></label>}
           {active === 2 && <>

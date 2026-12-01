@@ -1,7 +1,7 @@
 import { getAddress, isHexString, MaxUint256, sha256, ZeroHash } from 'ethers'
 import api, { getToken } from './api.js'
 import { getWalletAddress, getWalletChainId, HARDHAT_CHAIN_ID } from './walletService.js'
-import { addMaintenance, getRegistryHead, getVehicleInfo, isAuthorizedGarage, recoverMaintenance } from './contractService.js'
+import { addMaintenance, getRegistryHead, getVehicleInfo, hasVehiclePermission, recoverMaintenance } from './contractService.js'
 import { maintenanceTypes } from '../utils/maintenanceTypes.js'
 
 const sessions = new Map()
@@ -73,7 +73,7 @@ export async function checkVehicle(garage, vehicleId) {
   const [account, chain] = await Promise.all([getWalletAddress(), getWalletChainId()])
   if (account !== getAddress(garage)) throw new Error('Sélectionnez le portefeuille du garage connecté dans MetaMask.')
   if (chain !== HARDHAT_CHAIN_ID) throw new Error('Sélectionnez Hardhat Local (31337) dans MetaMask.')
-  if (!await isAuthorizedGarage(garage)) throw new Error('Ce garage n’est plus autorisé par le contrat.')
+  if (!await hasVehiclePermission(vehicleId, garage)) throw new Error('Une autorisation effective du propriétaire et un agrément actif sont requis pour ce véhicule.')
   const info = await getVehicleInfo(vehicleId)
   if (!info.exists) throw new Error('Ce véhicule est introuvable dans le registre.')
   return { vehicleId, lastMileage: info.lastMileage.toString(), recordCount: info.recordCount.toString() }

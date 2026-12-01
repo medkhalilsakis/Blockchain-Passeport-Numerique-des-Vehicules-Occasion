@@ -7,7 +7,7 @@ import {
 } from '../services/walletService.js'
 
 const AuthContext = createContext(null)
-const roles = ['ADMIN', 'GARAGE', 'USER']
+const roles = ['ADMIN', 'GARAGE', 'OWNER', 'USER']
 
 async function readProfile(signedAddress) {
   const token = getToken()
@@ -23,7 +23,7 @@ async function readProfile(signedAddress) {
   const role = typeof user.role === 'string' ? user.role.trim().toUpperCase() : ''
   if (!roles.includes(role)) throw new Error('Le rôle renvoyé par AutoTrust est inconnu.')
   console.info('[auth/profil]', { metaMask: address, apiAddress: user.address, apiRole: user.role, frontendRole: role, chainId })
-  return { address, role, chainId }
+  return { address, role, chainId, ownerProfile: user.ownerProfile ?? null, ownsVehicle: user.ownsVehicle === true, authorizedGarage: user.authorizedGarage === true }
 }
 
 function errorMessage(error) {

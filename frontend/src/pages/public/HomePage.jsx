@@ -13,7 +13,7 @@ const risks = [
 ]
 
 const steps = [
-  { icon: Wrench, title: 'Le garage enregistre l’intervention', text: 'Un garage agréé renseigne le type d’entretien, le kilométrage relevé et le justificatif associé.' },
+  { icon: Wrench, title: 'Le garage enregistre l’intervention', text: 'Un garage agréé et autorisé par le propriétaire renseigne le type d’entretien, le kilométrage relevé et le justificatif associé.' },
   { icon: Blocks, title: 'La blockchain conserve la preuve', text: 'La transaction inscrit une référence datée et l’empreinte numérique du justificatif dans le registre.' },
   { icon: Search, title: 'L’acheteur consulte l’historique', text: 'La matricule du véhicule permet de retrouver les interventions enregistrées avant de prendre une décision.' },
 ]
@@ -46,7 +46,7 @@ export default function HomePage() {
               <p className="at-intro">AutoTrust vous permet de consulter un historique de maintenance vérifiable grâce à la blockchain.</p>
               <div className="at-hero-actions">
                 <SearchLink />
-                <a className="at-button at-secondary" href="/login">Accès garage <ArrowUpRight size={17} aria-hidden="true" /></a>
+                <a className="at-button at-secondary" href="/login">Connexion MetaMask <ArrowUpRight size={17} aria-hidden="true" /></a>
               </div>
             </div>
             <div className="at-scan" aria-hidden="true"><i /><i /><i /><i /></div>

@@ -7,7 +7,7 @@ import { getDatabase } from '../database/connection.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { fileHash } from '../utils/fileHash.js';
 import { getRegistryAdmin } from './registryService.js';
-import { getVehicleInfo } from './contractService.js';
+import { getVehicleInfo, hasVehiclePermission } from './contractService.js';
 
 const uploads = fileURLToPath(new URL('../uploads/', import.meta.url));
 const extensions = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
@@ -15,6 +15,7 @@ const extensions = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png':
 export async function createDocument(vehicleId, uploader, file, description) {
   const vehicle = await getVehicleInfo(vehicleId);
   if (!vehicle.exists) throw new HttpError(404, 'Véhicule introuvable sur la chaîne.');
+  if (!await hasVehiclePermission(vehicleId, uploader)) throw new HttpError(403, 'Le garage doit être autorisé pour ce véhicule.');
   const documentHash = await fileHash(file.buffer);
   const id = randomUUID();
   const storageName = `${randomBytes(24).toString('hex')}.${extensions[file.mimetype]}`;
